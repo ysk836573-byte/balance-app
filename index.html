@@ -115,6 +115,7 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
 'use strict';
 /* ========= 저장소 ========= */
 const KEY = 'balance-app-v1';
+const APP_VERSION = '7 (12/20 메모칸)';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const DEFAULT = () => ({
   version: 1,
@@ -356,7 +357,8 @@ function setHTML() {
     <button class="btn gray" data-act="export">백업 파일 저장</button>
     <button class="btn gray" data-act="import">백업 파일 불러오기</button>
     <input type="file" id="importfile" accept="application/json,.json" hidden>
-  </div>`;
+  </div>
+  <div class="small muted" style="text-align:center;margin:8px 0 20px">앱 버전 ${APP_VERSION}</div>`;
 }
 
 /* ========= 시트(팝업) ========= */
