@@ -83,6 +83,8 @@ input[type=date].inp{-webkit-appearance:none;appearance:none;display:block;min-h
 .btn.gray{background:var(--bg);color:var(--text)}
 .btn.red{background:#ffeef0;color:var(--red)}
 .btn+.btn{margin-top:8px}
+.btnrow{display:flex;gap:8px}
+.btnrow .btn{flex:1;margin-top:0}
 .sec{font-size:15px;font-weight:700;margin:22px 0 8px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(100px + env(safe-area-inset-bottom));background:rgba(25,31,40,.92);color:#fff;
   padding:11px 16px;border-radius:12px;font-size:14px;z-index:30;max-width:90%;text-align:center}
@@ -287,8 +289,7 @@ function itemSheet(item) {
     <div class="field" id="f-datebox"><label>날짜</label><input class="inp" type="date" id="f-date" value="${it.date}"></div>
     <div class="field" id="f-memobox"><label>메모</label><input class="inp" id="f-memo" autocomplete="off" value="${esc(it.memo)}">
       <div class="chips mt" id="f-recent">${recent.map(m => `<button class="chip" data-memo="${esc(m)}">${esc(m)}</button>`).join('')}</div></div>
-    <button class="btn" id="f-save">${isNew ? '기록하기' : '저장'}</button>
-    ${isNew ? '' : '<button class="btn red" id="f-del">삭제</button>'}`, el => {
+    <div class="btnrow"><button class="btn" id="f-save">${isNew ? '기록하기' : '저장'}</button>${isNew ? '' : '<button class="btn red" id="f-del">삭제</button>'}</div>`, el => {
     const amt = $('#f-amt', el), memo = $('#f-memo', el), date = $('#f-date', el);
     moneyInput(amt);
     const paint = () => {
@@ -332,7 +333,7 @@ function catSheet(cat) {
   const c = cat ? { ...cat, keywords: [...(cat.keywords || [])] } : { name: '', keywords: [] };
   openSheet(isNew ? '카테고리 만들기' : '카테고리 수정', `
     <div class="field"><label>카테고리</label><input class="inp" id="k-name" placeholder="예: 교통, 쇼핑" value="${esc(c.name)}"></div>
-    <button class="btn" id="k-save">저장</button>${isNew || c.id === ETC ? '' : '<button class="btn red" id="k-del">삭제</button>'}`, el => {
+    <div class="btnrow"><button class="btn" id="k-save">저장</button>${isNew || c.id === ETC ? '' : '<button class="btn red" id="k-del">삭제</button>'}</div>`, el => {
     if (isNew) setTimeout(() => $('#k-name', el).focus(), 50);
     $('#k-save', el).onclick = () => {
       c.name = $('#k-name', el).value.trim();
