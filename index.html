@@ -154,7 +154,7 @@ function toast(msg) {
 /* ===== 계산 =====
   잔액 = 한 달 생활비(90만) − 이번 달 쓴 돈 (매달 리셋)
   사용 가능 금액 = 잔액 ÷ 남은 날수(오늘 포함)
-  사용 기대 금액 = 하루 기준(2.5만) + 어제까지 덜 쓴 금액(더 썼으면 그만큼 빠짐) */
+  사용 기대 금액 = 하루 기준(2.5만) + 어제까지 덜 쓴 금액(더 썼으면 그만큼 빠짐) − 오늘 쓴 돈 */
 const isSpend = i => i.categoryId !== ADJUST;
 const spentIn = prefix => S.items.filter(i => isSpend(i) && i.date.startsWith(prefix)).reduce((s, i) => s + i.amount, 0);
 const outIn = prefix => S.items.filter(i => i.date.startsWith(prefix)).reduce((s, i) => s + i.amount, 0);
@@ -165,9 +165,12 @@ function stats(month) {
   const today = todayStr(), d = now.getDate();
   const daysLeft = daysIn(now.getFullYear(), now.getMonth()) - d + 1;
   const spentBefore = S.items.filter(i => isSpend(i) && i.date.startsWith(month) && i.date < today).reduce((s, i) => s + i.amount, 0);
-  const saved = S.daily * (d - 1) - spentBefore;
+  // 덜 쓴 금액은 처음 기록한 날부터만 계산 (앱을 쓰기 전 날짜는 넣지 않음)
+  const first = S.items.filter(isSpend).map(i => i.date).sort()[0] || today;
+  const fromDay = first.startsWith(month) ? Math.min(+first.slice(8, 10), d) : (first < month ? 1 : d);
+  const saved = S.daily * (d - fromDay) - spentBefore;
   return { spent, balance, current: true, daysLeft, available: Math.floor(balance / daysLeft),
-    saved, expected: S.daily + saved, spentToday: spentIn(today) };
+    saved, expected: S.daily + saved - spentIn(today), spentToday: spentIn(today) };
 }
 
 /* ===== 화면 ===== */
@@ -200,7 +203,10 @@ function render() {
   <div class="card">
     <div class="bal-label">잔액</div>
     <div class="bal ${st.balance < 0 ? 'neg' : ''}">${won(st.balance)}</div>
-    <div class="small muted" style="margin-top:4px">이번 달 쓴 돈 ${won(st.spent)}${st.current && st.spentToday ? ` · 오늘 ${won(st.spentToday)}` : ''}</div>
+    <div class="grid2">
+      <div><span>이번 달 쓴 돈</span><b>${won(st.spent)}</b></div>
+      ${st.current ? `<div><span>오늘 쓴 돈</span><b>${won(st.spentToday)}</b></div>` : ''}
+    </div>
     ${st.current ? `<div class="grid2">
       <div><span>사용 가능 금액</span><b class="${st.available < 0 ? 'neg' : ''}">${won(st.available)}</b></div>
       <div><span>사용 기대 금액</span><b class="${st.expected < 0 ? 'neg' : ''}">${won(st.expected)}</b></div>
