@@ -91,6 +91,7 @@ input[type=date].inp{-webkit-appearance:none;appearance:none;display:block;min-h
 const APP_VERSION = 'v1.0.0';
 const KEY = 'spend-app-v2';
 const OLD_KEY = 'balance-app-v1';
+const ADJUST = 'adjust';   // 잔액조정: 잔액에서만 빠지고 쓴 돈에는 안 들어감
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const FOOD_KEYWORDS = ['쿠팡이츠','배달의민족','배민','요기요','땡겨요','식당','김밥','치킨','피자','버거','맥도날드','롯데리아','카페','커피',
   '스타벅스','이디야','메가커피','빽다방','컴포즈','투썸','베이커리','파리바게뜨','뚜레쥬르','분식','국밥','점심','저녁','편의점','CU','GS25','세븐일레븐','이마트24'];
@@ -120,6 +121,7 @@ function load() {
   if (!S.daily) S.daily = 25000;
   if (!Array.isArray(S.categories) || !S.categories.length) S.categories = [{ id: 'food', name: '식비', keywords: FOOD_KEYWORDS }];
   if (!S.rules) S.rules = {};
+  if (!S.categories.some(c => c.id === ADJUST)) S.categories.push({ id: ADJUST, name: '잔액조정', keywords: [] });
   for (const i of S.items) if (!i.categoryId) i.categoryId = autoCategory(i.memo);
   save();
 }
@@ -146,7 +148,7 @@ function toast(msg) {
 /* ===== 자동 분류 ===== */
 function autoCategory(memo) {
   const p = norm(memo); if (!p) return null;
-  if (S.rules[p] && S.categories.some(c => c.id === S.rules[p])) return S.rules[p];
+  if (S.rules[p] && S.rules[p] !== ADJUST && S.categories.some(c => c.id === S.rules[p])) return S.rules[p];
   for (const c of S.categories) for (const k of (c.keywords || [])) if (k && p.includes(norm(k))) return c.id;
   return null;
 }
@@ -160,14 +162,16 @@ function learn(memo, catId) {
   잔액 = 한 달 생활비(90만) − 이번 달 쓴 돈 (매달 리셋)
   사용 가능 금액 = 잔액 ÷ 남은 날수(오늘 포함)
   사용 기대 금액 = 하루 기준(2.5만) + 어제까지 덜 쓴 금액(더 썼으면 그만큼 빠짐) */
-const spentIn = prefix => S.items.filter(i => i.date.startsWith(prefix)).reduce((s, i) => s + i.amount, 0);
+const isSpend = i => i.categoryId !== ADJUST;
+const spentIn = prefix => S.items.filter(i => isSpend(i) && i.date.startsWith(prefix)).reduce((s, i) => s + i.amount, 0);
+const outIn = prefix => S.items.filter(i => i.date.startsWith(prefix)).reduce((s, i) => s + i.amount, 0);
 function stats(month) {
-  const spent = spentIn(month), balance = S.monthly - spent;
+  const spent = spentIn(month), balance = S.monthly - outIn(month);
   const now = new Date();
   if (month !== ym(now)) return { spent, balance, current: false };
   const today = todayStr(), d = now.getDate();
   const daysLeft = daysIn(now.getFullYear(), now.getMonth()) - d + 1;
-  const spentBefore = S.items.filter(i => i.date.startsWith(month) && i.date < today).reduce((s, i) => s + i.amount, 0);
+  const spentBefore = S.items.filter(i => isSpend(i) && i.date.startsWith(month) && i.date < today).reduce((s, i) => s + i.amount, 0);
   const saved = S.daily * (d - 1) - spentBefore;
   return { spent, balance, current: true, daysLeft, available: Math.floor(balance / daysLeft),
     saved, expected: S.daily + saved, spentToday: spentIn(today) };
@@ -182,7 +186,7 @@ function render() {
   const y = view.getFullYear(), m = view.getMonth();
   const first = new Date(y, m, 1).getDay(), dim = daysIn(y, m);
   const byDay = {};
-  for (const i of S.items) if (i.date.startsWith(month)) byDay[i.date] = (byDay[i.date] || 0) + i.amount;
+  for (const i of S.items) if (isSpend(i) && i.date.startsWith(month)) byDay[i.date] = (byDay[i.date] || 0) + i.amount;
   let cells = '';
   for (let i = 0; i < first; i++) cells += '<div></div>';
   for (let d = 1; d <= dim; d++) {
@@ -268,7 +272,7 @@ function itemSheet(item) {
       if (!amount) { toast('금액을 적어주세요'); amt.focus(); return; }
       const m = memo.value.trim();
       const rec = { ...it, amount, memo: m, date: $('#f-date', el).value || selDay, categoryId: choice || autoCategory(m) || null };
-      if (choice) learn(m, choice);
+      if (choice && choice !== ADJUST) learn(m, choice);
       if (isNew) { rec.id = uid(); rec.created = Date.now(); S.items.push(rec); }
       else S.items[S.items.findIndex(x => x.id === rec.id)] = rec;
       save(); closeSheet();
@@ -286,7 +290,7 @@ function catSheet(cat) {
   const c = cat ? { ...cat, keywords: [...(cat.keywords || [])] } : { name: '', keywords: [] };
   openSheet(isNew ? '카테고리 만들기' : '카테고리 수정', `
     <div class="field"><label>카테고리</label><input class="inp" id="k-name" placeholder="예: 교통, 쇼핑" value="${esc(c.name)}"></div>
-    <button class="btn" id="k-save">저장</button>${isNew ? '' : '<button class="btn red" id="k-del">삭제</button>'}`, el => {
+    <button class="btn" id="k-save">저장</button>${isNew || c.id === ADJUST ? '' : '<button class="btn red" id="k-del">삭제</button>'}`, el => {
     if (isNew) setTimeout(() => $('#k-name', el).focus(), 50);
     $('#k-save', el).onclick = () => {
       c.name = $('#k-name', el).value.trim();
@@ -314,10 +318,6 @@ function settingsSheet() {
     <div>${S.categories.map(c => `<button class="item" data-cat="${c.id}"><div class="main"><div class="t">${esc(c.name)}</div>
       </div><span class="muted">›</span></button>`).join('')}</div>
     <button class="btn gray" id="s-addcat" style="margin-top:8px">+ 카테고리 만들기</button>
-    <div class="sec">백업</div>
-    <button class="btn gray" id="s-export">백업 파일 저장</button>
-    <button class="btn gray" id="s-import">백업 파일 불러오기</button>
-    <input type="file" id="s-file" accept="application/json,.json" hidden>
     <div class="ver">${APP_VERSION}</div>`, el => {
     const mo = $('#s-monthly', el), da = $('#s-daily', el);
     moneyInput(mo); moneyInput(da);
@@ -327,21 +327,6 @@ function settingsSheet() {
     };
     el.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => catSheet(S.categories.find(c => c.id === b.dataset.cat)));
     $('#s-addcat', el).onclick = () => catSheet();
-    $('#s-export', el).onclick = () => {
-      const blob = new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' });
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `지출백업-${todayStr()}.json`; a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    };
-    $('#s-import', el).onclick = () => $('#s-file', el).click();
-    $('#s-file', el).onchange = e => {
-      const f = e.target.files[0]; if (!f) return;
-      f.text().then(txt => {
-        let data; try { data = JSON.parse(txt); } catch (err) { toast('백업 파일을 읽을 수 없어요'); return; }
-        if (!data || !Array.isArray(data.items)) { toast('올바른 백업 파일이 아니에요'); return; }
-        askConfirm(`백업(지출 ${data.items.length}건)으로 지금 기록을 바꿀까요?`, '불러오기', () => {
-          localStorage.setItem(KEY, JSON.stringify(data)); load(); render(); toast('불러왔어요'); });
-      });
-    };
   });
 }
 
