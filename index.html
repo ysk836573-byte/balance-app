@@ -123,7 +123,7 @@ const DEFAULT = () => ({
     keywords: ['쿠팡이츠','배달의민족','배민','요기요','땡겨요','식당','김밥','치킨','피자','버거','맥도날드','롯데리아','카페','커피','스타벅스','이디야','메가커피','빽다방','컴포즈','투썸','베이커리','파리바게뜨','뚜레쥬르','분식','국밥','편의점','CU','GS25','세븐일레븐','이마트24'] } ],
   txs: [],      // {id,date,type:'in'|'out',amount,account,party,categoryId,memo,billId,billMonth}
   bills: [],    // {id,name,kind:'fixed'|'variable',amount,day,account}
-  budget: 0,    // 한 달 생활비 예산 (0이면 미설정)
+  daily: 25000, // 하루 생활비. 한 달 예산 = 하루 생활비 × 그 달 날짜 수
   rules: {}     // 메모(party 필드) → 카테고리 id (직접 분류하면 학습)
 });
 let S;
@@ -174,8 +174,10 @@ function monthStats(month) {
   const total = totalBalance();
   const afterBills = total - unpaidSum;           // 남은 정기지출을 빼고 남는 돈
   let canSpend = afterBills;
-  if (S.budget > 0) canSpend = Math.min(S.budget - irregular, afterBills);
-  return { unpaid, unpaidSum, paidSum, irregular, income, total, afterBills, canSpend };
+  const [yy, mm] = month.split('-').map(Number);
+  const monthBudget = (S.daily || 0) * daysIn(yy, mm - 1);
+  if (monthBudget > 0) canSpend = Math.min(monthBudget - irregular, afterBills);
+  return { unpaid, unpaidSum, paidSum, irregular, income, total, afterBills, canSpend, monthBudget };
 }
 function todayAllowance() {
   const now = new Date(), month = ym(now), st = monthStats(month);
@@ -344,9 +346,9 @@ function setHTML() {
       <input class="inp" inputmode="numeric" data-acctbal="${a.id}" value="${accountBalance(a.id).toLocaleString('ko-KR')}"></div>`).join('')}
     <button class="btn" data-act="savebal">잔액 저장</button>
   </div>
-  <div class="card"><h2>한 달 생활비 예산</h2>
-    <div class="field"><input class="inp" inputmode="numeric" id="budget" placeholder="예: 600,000" value="${S.budget ? S.budget.toLocaleString('ko-KR') : ''}"></div>
-    <div class="hint" style="margin:-6px 0 12px">정기지출을 뺀 비정기 지출(식비 등)에 쓸 한 달 금액이에요. 비워두면 "잔액 − 남은 정기지출"을 써도 되는 금액으로 보여줘요.</div>
+  <div class="card"><h2>하루 생활비</h2>
+    <div class="field"><input class="inp" inputmode="numeric" id="budget" placeholder="예: 25,000" value="${S.daily ? S.daily.toLocaleString('ko-KR') : ''}"></div>
+    <div class="hint" style="margin:-6px 0 12px">이번 달 써도 되는 금액 = 하루 생활비 × 그 달 날짜 수 − 이번 달 비정기 지출이에요. (이번 달 ${daysIn(new Date().getFullYear(), new Date().getMonth())}일 → ${won(monthStats(ym(new Date())).monthBudget)}) 정기지출은 여기서 빠지지 않아요.</div>
     <button class="btn" data-act="savebudget">예산 저장</button>
   </div>
   <div class="card"><h2>백업</h2>
@@ -552,7 +554,7 @@ document.addEventListener('click', e => {
     });
     save(); render(); toast('잔액을 맞췄어요');
   }
-  else if (d.act === 'savebudget') { S.budget = parseAmt($('#budget').value); save(); render(); toast('예산을 저장했어요'); }
+  else if (d.act === 'savebudget') { S.daily = parseAmt($('#budget').value); save(); render(); toast('하루 생활비를 저장했어요'); }
   else if (d.act === 'export') {
     const blob = new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `잔고백업-${todayStr()}.json`; a.click();
