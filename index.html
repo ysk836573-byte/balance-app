@@ -218,7 +218,7 @@ function render() {
     `<button class="${tab === k ? 'on' : ''}" data-tab="${k}"><span class="ic">${ic}</span>${l}${k === 'cat' && n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   $('#fab').style.display = tab === 'set' ? 'none' : '';
   $('#app').innerHTML = summaryHTML() + ({ cal: calHTML, bills: billsHTML, cat: catHTML, set: setHTML })[tab]()
-    + `<div class="small muted" style="text-align:center;margin:8px 0 20px">${APP_VERSION}</div>`;
+    + (tab === 'set' ? `<div class="small muted" style="text-align:left;margin:8px 4px 20px">${APP_VERSION}</div>` : '');
 }
 
 function summaryHTML() {
