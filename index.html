@@ -124,7 +124,7 @@ const DEFAULT = () => ({
   txs: [],      // {id,date,type:'in'|'out',amount,account,party,categoryId,memo,billId,billMonth}
   bills: [],    // {id,name,kind:'fixed'|'variable',amount,day,account}
   budget: 0,    // 한 달 생활비 예산 (0이면 미설정)
-  rules: {}     // 상대방 이름 → 카테고리 id (직접 분류하면 학습)
+  rules: {}     // 메모(party 필드) → 카테고리 id (직접 분류하면 학습)
 });
 let S;
 function load() {
@@ -325,7 +325,7 @@ function catHTML() {
         <div class="s" style="margin-bottom:8px">${t.date.slice(5).replace('-', '/')} · ${esc(acctName(t.account))}</div>
         <div class="chips">${chips(t)}</div></div>`).join('')
       : `<div class="empty">모두 분류했어요 👍</div>`}
-    ${un.length ? '<div class="hint">한 번 분류하면 같은 상대방은 다음부터 자동으로 분류돼요.</div>' : ''}
+    ${un.length ? '<div class="hint">한 번 분류하면 같은 메모는 다음부터 자동으로 분류돼요.</div>' : ''}
   </div>
   <div class="card"><h2>카테고리</h2>
     <ul class="list">${S.categories.map(c => {
@@ -382,13 +382,12 @@ function txSheet(tx) {
     <div class="field seg" id="f-type">
       <button data-v="out" class="out ${t.type === 'out' ? 'on' : ''}">출금</button><button data-v="in" class="in ${t.type === 'in' ? 'on' : ''}">입금</button></div>
     <div class="field seg" id="f-acct">${S.accounts.map(a => `<button data-v="${a.id}" class="${t.account === a.id ? 'on' : ''}">${esc(a.name)}</button>`).join('')}</div>
-    <div class="field"><label>상대방 (예: 쿠팡이츠)</label>
+    <div class="field"><label>메모 (예: 쿠팡이츠, 점심 김밥)</label>
       <input class="inp" id="f-party" value="${esc(t.party)}" autocomplete="off">
       ${parties.length ? `<div class="chips" style="margin-top:8px">${parties.map(p => `<button class="chip" data-party="${esc(p)}">${esc(p)}</button>`).join('')}</div>` : ''}</div>
     <div class="field" id="f-catbox" ${t.type === 'in' || t.billId ? 'hidden' : ''}><label>카테고리 <span id="f-auto" class="small"></span></label>
       <div class="chips" id="f-cat"><button class="chip" data-v="">자동</button>${S.categories.map(c => `<button class="chip" data-v="${c.id}">${esc(c.name)}</button>`).join('')}</div></div>
-    <div class="row2 field"><div><label>날짜</label><input class="inp" type="date" id="f-date" value="${t.date}"></div>
-      <div><label>메모</label><input class="inp" id="f-memo" value="${esc(t.memo)}"></div></div>
+    <div class="field"><label>날짜</label><input class="inp" type="date" id="f-date" value="${t.date}"></div>
     <button class="btn" id="f-save">${isNew ? '기록하기' : '저장'}</button>
     ${isNew ? '' : '<button class="btn red" id="f-del">삭제</button>'}`;
   openSheet(isNew ? '거래 기록' : '거래 수정', body, el => {
@@ -415,7 +414,7 @@ function txSheet(tx) {
       const amount = parseAmt(amt.value);
       if (!amount) { toast('금액을 적어주세요'); amt.focus(); return; }
       const party = $('#f-party', el).value.trim();
-      const rec = { ...t, amount, party, memo: $('#f-memo', el).value.trim(), date: $('#f-date', el).value || todayStr() };
+      const rec = { ...t, amount, party, memo: t.memo || '', date: $('#f-date', el).value || todayStr() };
       if (rec.type === 'out' && !rec.billId) {
         rec.categoryId = catChoice || autoCategory(party) || null;
         if (catChoice) learn(party, catChoice);
@@ -507,7 +506,7 @@ function catSheet(cat) {
     <div class="field"><label>이름</label><input class="inp" id="k-name" placeholder="예: 교통, 쇼핑" value="${esc(c.name)}"></div>
     <div class="field"><label>자동 분류 키워드 (쉼표로 구분)</label>
       <textarea class="inp" id="k-kw" rows="3" placeholder="예: 카카오T, 지하철, 버스">${esc(c.keywords.join(', '))}</textarea>
-      <div class="hint">상대방 이름에 이 단어가 들어 있으면 이 카테고리로 자동 분류해요.</div></div>
+      <div class="hint">메모에 이 단어가 들어 있으면 이 카테고리로 자동 분류해요.</div></div>
     <button class="btn" id="k-save">저장</button>${isNew ? '' : '<button class="btn red" id="k-del">삭제</button>'}`, el => {
     if (isNew) setTimeout(() => $('#k-name', el).focus(), 50);
     $('#k-save', el).onclick = () => {
