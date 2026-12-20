@@ -38,9 +38,11 @@ input,textarea{font:inherit;color:inherit}
 .dows,.cal{display:grid;grid-template-columns:repeat(7,1fr)}
 .dows div{text-align:center;font-size:12px;color:var(--sub);padding:4px 0}
 .dows div:first-child{color:var(--red)} .dows div:last-child{color:var(--blue)}
-.day{min-height:54px;padding:5px 1px;border-radius:10px;text-align:center;font-size:11px;line-height:1.4;overflow:hidden}
-.day .n{font-size:13px;font-weight:600;margin-bottom:2px}
-.day.today .n{color:#fff;background:var(--text);border-radius:999px;display:inline-block;min-width:22px}
+.cal{grid-auto-rows:56px}
+.day{height:56px;padding:5px 0 0;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;overflow:hidden;min-width:0}
+.day .n{font-size:13px;font-weight:600;width:24px;height:24px;line-height:24px;border-radius:999px;flex:none}
+.day.today .n{color:#fff;background:var(--text)}
+.day .s{font-size:10px;letter-spacing:-0.3px;line-height:1.3;margin-top:3px;white-space:nowrap;max-width:100%}
 .day.sel{background:#e8f3ff}
 .day .s{color:var(--red)}
 /* list */
@@ -135,7 +137,6 @@ function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const won = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n)).toLocaleString('ko-KR') + '원';
-const short = n => n >= 10000 ? (Math.round(n / 1000) / 10).toLocaleString('ko-KR') + '만' : n.toLocaleString('ko-KR');
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const ym = d => d.getFullYear() + '-' + pad(d.getMonth() + 1);
@@ -184,7 +185,7 @@ function render() {
   for (let d = 1; d <= dim; d++) {
     const ds = `${month}-${pad(d)}`;
     cells += `<button class="day ${ds === todayStr() ? 'today' : ''} ${ds === selDay ? 'sel' : ''}" data-day="${ds}">
-      <div class="n">${d}</div>${byDay[ds] ? `<div class="s">${short(byDay[ds])}</div>` : ''}</button>`;
+      <div class="n">${d}</div>${byDay[ds] ? `<div class="s">${byDay[ds].toLocaleString('ko-KR')}</div>` : ''}</button>`;
   }
   const list = S.items.filter(i => i.date === selDay).sort((a, b) => (a.created || 0) - (b.created || 0));
   const [, sm, sd] = selDay.split('-').map(Number);
