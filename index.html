@@ -120,7 +120,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const DEFAULT = () => ({
   version: 1,
   accounts: [ { id: 'toss', name: '토스뱅크', base: 0 }, { id: 'nh', name: '농협', base: 0 } ],
-  categories: [ { id: 'food', name: '식비',
+  categories: [ { id: 'food', name: '식비', type: 'out',
     keywords: ['쿠팡이츠','배달의민족','배민','요기요','땡겨요','식당','김밥','치킨','피자','버거','맥도날드','롯데리아','카페','커피','스타벅스','이디야','메가커피','빽다방','컴포즈','투썸','베이커리','파리바게뜨','뚜레쥬르','분식','국밥','편의점','CU','GS25','세븐일레븐','이마트24'] } ],
   txs: [],      // {id,date,type:'in'|'out',amount,account,party,categoryId,memo,billId,billMonth}
   bills: [],    // {id,name,kind:'fixed'|'variable',amount,day,account}
@@ -132,6 +132,7 @@ function load() {
   try { S = JSON.parse(localStorage.getItem(KEY)) || DEFAULT(); } catch (e) { S = DEFAULT(); }
   const d = DEFAULT();
   for (const k of Object.keys(d)) if (S[k] === undefined) S[k] = d[k];
+  for (const c of S.categories) if (!c.type) c.type = 'out';   // 예전 카테고리는 출금용
 }
 function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
 
@@ -189,20 +190,25 @@ function todayAllowance() {
 }
 
 /* ========= 자동 분류 ========= */
-function autoCategory(party) {
+// 입금/출금 카테고리는 따로 관리. 학습 규칙 키: 출금은 메모 그대로(예전 호환), 입금은 'in:' + 메모
+const catsOf = type => S.categories.filter(c => c.type === type);
+const ruleKey = (p, type) => type === 'in' ? 'in:' + p : p;
+function autoCategory(party, type = 'out') {
   const p = norm(party);
   if (!p) return null;
-  if (S.rules[p] && S.categories.some(c => c.id === S.rules[p])) return S.rules[p];
-  for (const c of S.categories) for (const k of (c.keywords || [])) if (k && p.includes(norm(k))) return c.id;
+  const r = S.rules[ruleKey(p, type)];
+  if (r && catsOf(type).some(c => c.id === r)) return r;
+  for (const c of catsOf(type)) for (const k of (c.keywords || [])) if (k && p.includes(norm(k))) return c.id;
   return null;
 }
-function learn(party, catId) {
+const needsCat = t => !t.billId && !t.categoryId && (t.type === 'out' || catsOf('in').length > 0);
+function learn(party, catId, type = 'out') {
   const p = norm(party); if (!p) return;
-  S.rules[p] = catId;
-  // 같은 상대방의 미분류 거래도 함께 분류
-  for (const t of S.txs) if (t.type === 'out' && !t.billId && !t.categoryId && norm(t.party) === p) t.categoryId = catId;
+  S.rules[ruleKey(p, type)] = catId;
+  // 같은 메모의 미분류 거래도 함께 분류
+  for (const t of S.txs) if (t.type === type && needsCat(t) && norm(t.party) === p) t.categoryId = catId;
 }
-const uncategorized = () => S.txs.filter(t => t.type === 'out' && !t.billId && !t.categoryId);
+const uncategorized = () => S.txs.filter(needsCat);
 
 /* ========= 상태 ========= */
 let tab = 'cal';
@@ -282,9 +288,9 @@ function calHTML() {
 }
 
 function txItem(t) {
-  const tag = t.type === 'in' ? '<span class="tag">입금</span>'
-    : t.billId ? '<span class="tag">정기지출</span>'
-    : t.categoryId ? `<span class="tag">${esc(catName(t.categoryId))}</span>` : '<span class="tag un">미분류</span>';
+  const tag = (t.type === 'in' ? '<span class="tag">입금</span>' : '')
+    + (t.billId ? '<span class="tag">정기지출</span>'
+    : t.categoryId ? `<span class="tag">${esc(catName(t.categoryId))}</span>` : needsCat(t) ? '<span class="tag un">미분류</span>' : '');
   return `<li class="item" data-tx="${t.id}" role="button">
     <div class="main"><div class="t">${esc(t.party || (t.type === 'in' ? '입금' : '출금'))}</div>
       <div class="s">${tag}${esc(acctName(t.account))}${t.memo ? ' · ' + esc(t.memo) : ''}</div></div>
@@ -322,22 +328,26 @@ function billsHTML() {
 
 function catHTML() {
   const un = uncategorized().sort((a, b) => b.date.localeCompare(a.date));
-  const chips = t => S.categories.map(c => `<button class="chip" data-setcat="${t.id}|${c.id}">${esc(c.name)}</button>`).join('');
-  return `<div class="card"><h2>분류 안 된 지출 ${un.length ? `<span class="out">${un.length}</span>` : ''}</h2>
+  const chips = t => catsOf(t.type).map(c => `<button class="chip" data-setcat="${t.id}|${c.id}">${esc(c.name)}</button>`).join('');
+  const catList = type => `<ul class="list">${catsOf(type).map(c => {
+      const n = S.txs.filter(t => t.categoryId === c.id).length;
+      return `<li class="item" data-catedit="${c.id}" role="button"><div class="main"><div class="t">${esc(c.name)}</div>
+        <div class="s">거래 ${n}건${(c.keywords || []).length ? ' · 키워드 ' + c.keywords.length + '개' : ''}</div></div><span class="muted">›</span></li>`;
+    }).join('') || '<div class="empty">아직 없어요</div>'}</ul>`;
+  return `<div class="card"><h2>분류 안 된 거래 ${un.length ? `<span class="out">${un.length}</span>` : ''}</h2>
     ${un.length ? un.map(t => `<div class="item" style="display:block">
-        <div class="sum-row"><div class="t">${esc(t.party || '출금')}</div><div class="amt out">-${won(t.amount)}</div></div>
+        <div class="sum-row"><div class="t">${esc(t.party || (t.type === 'in' ? '입금' : '출금'))}</div><div class="amt ${t.type}">${t.type === 'in' ? '+' : '-'}${won(t.amount)}</div></div>
         <div class="s" style="margin-bottom:8px">${t.date.slice(5).replace('-', '/')} · ${esc(acctName(t.account))}</div>
         <div class="chips">${chips(t)}</div></div>`).join('')
       : `<div class="empty">모두 분류했어요 👍</div>`}
     ${un.length ? '<div class="hint">한 번 분류하면 같은 메모는 다음부터 자동으로 분류돼요.</div>' : ''}
   </div>
-  <div class="card"><h2>카테고리</h2>
-    <ul class="list">${S.categories.map(c => {
-      const n = S.txs.filter(t => t.categoryId === c.id).length;
-      return `<li class="item" data-catedit="${c.id}" role="button"><div class="main"><div class="t">${esc(c.name)}</div>
-        <div class="s">거래 ${n}건${(c.keywords || []).length ? ' · 키워드 ' + c.keywords.length + '개' : ''}</div></div><span class="muted">›</span></li>`;
-    }).join('')}</ul>
-    <button class="btn gray" style="margin-top:10px" data-act="addcat">+ 카테고리 만들기</button>
+  <div class="card"><h2>출금 카테고리</h2>${catList('out')}
+    <button class="btn gray" style="margin-top:10px" data-act="addcat-out">+ 출금 카테고리 만들기</button>
+  </div>
+  <div class="card"><h2>입금 카테고리</h2>${catList('in')}
+    <button class="btn gray" style="margin-top:10px" data-act="addcat-in">+ 입금 카테고리 만들기</button>
+    <div class="hint">입금 카테고리를 하나라도 만들면 입금도 분류 대상이 돼요. (예: 월급, 용돈, 환불)</div>
   </div>`;
 }
 
@@ -385,8 +395,8 @@ function txSheet(tx) {
     <div class="field"><label>메모 (예: 쿠팡이츠, 점심 김밥)</label>
       <input class="inp" id="f-party" value="${esc(t.party)}" autocomplete="off">
       ${parties.length ? `<div class="chips" style="margin-top:8px">${parties.map(p => `<button class="chip" data-party="${esc(p)}">${esc(p)}</button>`).join('')}</div>` : ''}</div>
-    <div class="field" id="f-catbox" ${t.type === 'in' || t.billId ? 'hidden' : ''}><label>카테고리 <span id="f-auto" class="small"></span></label>
-      <div class="chips" id="f-cat"><button class="chip" data-v="">자동</button>${S.categories.map(c => `<button class="chip" data-v="${c.id}">${esc(c.name)}</button>`).join('')}</div></div>
+    <div class="field" id="f-catbox" ${t.billId ? 'hidden' : ''}><label>카테고리 <span id="f-auto" class="small"></span></label>
+      <div class="chips" id="f-cat"></div></div>
     <div class="field"><label>날짜</label><input class="inp" type="date" id="f-date" value="${t.date}"></div>
     <button class="btn" id="f-save">${isNew ? '기록하기' : '저장'}</button>
     ${isNew ? '' : '<button class="btn red" id="f-del">삭제</button>'}`;
@@ -398,12 +408,13 @@ function txSheet(tx) {
       const b = e.target.closest('button'); if (!b) return;
       $(id, el).querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); cb(b.dataset.v);
     });
-    segPick('#f-type', v => { t.type = v; $('#f-catbox', el).hidden = v === 'in' || !!t.billId; });
+    segPick('#f-type', v => { t.type = v; catChoice = ''; paintCat(); });
     segPick('#f-acct', v => t.account = v);
     const paintCat = () => {
+      $('#f-cat', el).innerHTML = `<button class="chip" data-v="">자동</button>` + catsOf(t.type).map(c => `<button class="chip" data-v="${c.id}">${esc(c.name)}</button>`).join('');
       $('#f-cat', el).querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === catChoice));
-      const a = autoCategory($('#f-party', el).value);
-      $('#f-auto', el).textContent = catChoice ? '' : (a ? `→ ${catName(a)}(으)로 자동 분류` : '→ 미분류로 저장');
+      const a = autoCategory($('#f-party', el).value, t.type);
+      $('#f-auto', el).textContent = catChoice ? '' : (a ? `→ ${catName(a)}(으)로 자동 분류` : (t.type === 'in' && !catsOf('in').length) ? '' : '→ 미분류로 저장');
     };
     $('#f-cat', el).addEventListener('click', e => { const b = e.target.closest('button'); if (b) { catChoice = b.dataset.v; paintCat(); } });
     $('#f-party', el).addEventListener('input', paintCat);
@@ -415,9 +426,9 @@ function txSheet(tx) {
       if (!amount) { toast('금액을 적어주세요'); amt.focus(); return; }
       const party = $('#f-party', el).value.trim();
       const rec = { ...t, amount, party, memo: t.memo || '', date: $('#f-date', el).value || todayStr() };
-      if (rec.type === 'out' && !rec.billId) {
-        rec.categoryId = catChoice || autoCategory(party) || null;
-        if (catChoice) learn(party, catChoice);
+      if (!rec.billId) {
+        rec.categoryId = catChoice || autoCategory(party, rec.type) || null;
+        if (catChoice) learn(party, catChoice, rec.type);
       } else rec.categoryId = null;
       if (isNew) { rec.id = uid(); rec.created = Date.now(); S.txs.push(rec); S.lastAccount = rec.account; }
       else S.txs[S.txs.findIndex(x => x.id === rec.id)] = rec;
@@ -499,13 +510,14 @@ function billCheck(id) {
 }
 
 /* 카테고리 */
-function catSheet(cat) {
+function catSheet(cat, type = 'out') {
   const isNew = !cat;
-  const c = cat ? { ...cat, keywords: [...(cat.keywords || [])] } : { name: '', keywords: [] };
-  openSheet(isNew ? '카테고리 만들기' : '카테고리 수정', `
-    <div class="field"><label>이름</label><input class="inp" id="k-name" placeholder="예: 교통, 쇼핑" value="${esc(c.name)}"></div>
+  const c = cat ? { ...cat, keywords: [...(cat.keywords || [])] } : { name: '', type, keywords: [] };
+  const label = c.type === 'in' ? '입금' : '출금';
+  openSheet(isNew ? `${label} 카테고리 만들기` : `${label} 카테고리 수정`, `
+    <div class="field"><label>이름</label><input class="inp" id="k-name" placeholder="${c.type === 'in' ? '예: 월급, 용돈, 환불' : '예: 교통, 쇼핑'}" value="${esc(c.name)}"></div>
     <div class="field"><label>자동 분류 키워드 (쉼표로 구분)</label>
-      <textarea class="inp" id="k-kw" rows="3" placeholder="예: 카카오T, 지하철, 버스">${esc(c.keywords.join(', '))}</textarea>
+      <textarea class="inp" id="k-kw" rows="3" placeholder="${c.type === 'in' ? '예: 급여, 회사이름' : '예: 카카오T, 지하철, 버스'}">${esc(c.keywords.join(', '))}</textarea>
       <div class="hint">메모에 이 단어가 들어 있으면 이 카테고리로 자동 분류해요.</div></div>
     <button class="btn" id="k-save">저장</button>${isNew ? '' : '<button class="btn red" id="k-del">삭제</button>'}`, el => {
     if (isNew) setTimeout(() => $('#k-name', el).focus(), 50);
@@ -515,7 +527,7 @@ function catSheet(cat) {
       if (!c.name) { toast('이름을 적어주세요'); return; }
       if (isNew) { c.id = uid(); S.categories.push(c); } else S.categories[S.categories.findIndex(x => x.id === c.id)] = c;
       // 새 키워드로 미분류 거래 다시 분류
-      for (const t of uncategorized()) { const a = autoCategory(t.party); if (a) t.categoryId = a; }
+      for (const t of uncategorized()) { const a = autoCategory(t.party, t.type); if (a) t.categoryId = a; }
       save(); closeSheet(); render();
     };
     const del = $('#k-del', el);
@@ -541,10 +553,11 @@ document.addEventListener('click', e => {
   else if (d.billcheck) billCheck(d.billcheck);
   else if (d.billedit) billSheet(S.bills.find(b => b.id === d.billedit));
   else if (d.setcat) { const [tid, cid] = d.setcat.split('|'); const t = S.txs.find(x => x.id === tid);
-    t.categoryId = cid; learn(t.party, cid); save(); render(); toast(`${t.party || '거래'} → ${catName(cid)}`); }
+    t.categoryId = cid; learn(t.party, cid, t.type); save(); render(); toast(`${t.party || '거래'} → ${catName(cid)}`); }
   else if (d.catedit) catSheet(S.categories.find(c => c.id === d.catedit));
   else if (d.act === 'addbill') billSheet();
-  else if (d.act === 'addcat') catSheet();
+  else if (d.act === 'addcat-out') catSheet(null, 'out');
+  else if (d.act === 'addcat-in') catSheet(null, 'in');
   else if (d.act === 'savebudget') { S.daily = parseAmt($('#budget').value); save(); render(); toast('하루 생활비를 저장했어요'); }
   else if (d.act === 'export') {
     const blob = new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' });
