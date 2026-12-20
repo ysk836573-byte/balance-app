@@ -180,15 +180,13 @@ function monthStats(month) {
   return { unpaid, unpaidSum, paidSum, irregular, income, total, afterBills, canSpend, monthBudget };
 }
 function todayAllowance() {
-  // 오늘 써도 되는 금액 = 하루 생활비 + (이번 달 어제까지 아낀 돈 또는 더 쓴 돈) − 오늘 쓴 돈
-  const now = new Date(), month = ym(now), today = todayStr();
-  const irr = S.txs.filter(t => t.type === 'out' && !t.billId && t.date.startsWith(month));
-  const spentToday = irr.filter(t => t.date === today).reduce((s, t) => s + t.amount, 0);
-  const spentBefore = irr.filter(t => t.date < today).reduce((s, t) => s + t.amount, 0);
-  const daily = S.daily || 0;
-  const carry = daily * (now.getDate() - 1) - spentBefore;
-  return { daily, carry, left: daily + carry - spentToday, spentToday };
+  const now = new Date(), month = ym(now), st = monthStats(month);
+  const spentToday = S.txs.filter(t => t.type === 'out' && !t.billId && t.date === todayStr()).reduce((s, t) => s + t.amount, 0);
+  const daysLeft = daysIn(now.getFullYear(), now.getMonth()) - now.getDate() + 1;
+  const perDay = Math.floor((st.canSpend + spentToday) / daysLeft);
+  return { perDay, left: perDay - spentToday, spentToday };
 }
+
 /* ========= 자동 분류 ========= */
 function autoCategory(party) {
   const p = norm(party);
@@ -231,7 +229,7 @@ function summaryHTML() {
       <div><span class="muted small">이번 달 써도 되는 금액</span><b class="${st.canSpend < 0 ? 'neg' : ''}">${won(st.canSpend)}</b></div>
       <div><span class="muted small">오늘 써도 되는 금액</span><b class="${td.left < 0 ? 'neg' : ''}">${won(td.left)}</b></div>
     </div>
-    <div class="hint">오늘 = 하루 ${won(td.daily)} ${td.carry >= 0 ? '+ 어제까지 아낀 ' + won(td.carry) : '− 어제까지 더 쓴 ' + won(-td.carry)}${td.spentToday ? ' − 오늘 쓴 ' + won(td.spentToday) : ''}</div>
+    ${st.unpaidSum ? `<div class="hint">아직 안 낸 정기지출 ${won(st.unpaidSum)}을 빼고 계산했어요.</div>` : ''}
   </div>`;
 }
 
