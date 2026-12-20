@@ -342,12 +342,7 @@ function catHTML() {
 }
 
 function setHTML() {
-  return `<div class="card"><h2>계좌 잔액 맞추기</h2>
-    <div class="hint" style="margin:-6px 0 12px">은행 앱에 보이는 지금 잔액을 적으면 그 기준으로 계산해요.</div>
-    ${S.accounts.map(a => `<div class="field"><label>${esc(a.name)} 현재 잔액</label>
-      <input class="inp" inputmode="numeric" data-acctbal="${a.id}" value="${accountBalance(a.id).toLocaleString('ko-KR')}"></div>`).join('')}
-    <button class="btn" data-act="savebal">잔액 저장</button>
-  </div>
+  return `
   <div class="card"><h2>하루 생활비</h2>
     <div class="field"><input class="inp" inputmode="numeric" id="budget" placeholder="예: 25,000" value="${S.daily ? S.daily.toLocaleString('ko-KR') : ''}"></div>
     <div class="hint" style="margin:-6px 0 12px">이번 달 써도 되는 금액 = 하루 생활비 × 그 달 날짜 수 − 이번 달 비정기 지출이에요. (이번 달 ${daysIn(new Date().getFullYear(), new Date().getMonth())}일 → ${won(monthStats(ym(new Date())).monthBudget)}) 정기지출은 여기서 빠지지 않아요.</div>
@@ -550,13 +545,6 @@ document.addEventListener('click', e => {
   else if (d.catedit) catSheet(S.categories.find(c => c.id === d.catedit));
   else if (d.act === 'addbill') billSheet();
   else if (d.act === 'addcat') catSheet();
-  else if (d.act === 'savebal') {
-    document.querySelectorAll('[data-acctbal]').forEach(inp => {
-      const a = S.accounts.find(x => x.id === inp.dataset.acctbal);
-      a.base += parseAmt(inp.value) * (inp.value.trim().startsWith('-') ? -1 : 1) - accountBalance(a.id);
-    });
-    save(); render(); toast('잔액을 맞췄어요');
-  }
   else if (d.act === 'savebudget') { S.daily = parseAmt($('#budget').value); save(); render(); toast('하루 생활비를 저장했어요'); }
   else if (d.act === 'export') {
     const blob = new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' });
