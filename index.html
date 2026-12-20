@@ -71,6 +71,10 @@ input[type=date].inp{-webkit-appearance:none;appearance:none;display:block;min-h
 .chips.mt{margin-top:8px}
 .chip{padding:7px 12px;border-radius:999px;background:var(--bg);font-size:14px}
 .chip.on{background:var(--blue);color:#fff}
+.seg{display:flex;background:var(--bg);border-radius:12px;padding:3px}
+.seg button{flex:1;padding:9px 4px;border-radius:9px;font-weight:600;color:var(--sub);font-size:14px}
+.seg button.on{background:#fff;color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+[hidden]{display:none!important}
 .btn{display:block;width:100%;padding:14px;border-radius:12px;background:var(--blue);color:#fff;font-weight:700;text-align:center}
 .btn.gray{background:var(--bg);color:var(--text)}
 .btn.red{background:#ffeef0;color:var(--red)}
@@ -91,14 +95,13 @@ input[type=date].inp{-webkit-appearance:none;appearance:none;display:block;min-h
 const APP_VERSION = 'v1.0.0';
 const KEY = 'spend-app-v2';
 const OLD_KEY = 'balance-app-v1';
+const ETC = 'etc';         // 기타: 삭제 불가, 항상 마지막
 const ADJUST = 'adjust';   // 잔액조정: 잔액에서만 빠지고 쓴 돈에는 안 들어감
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const FOOD_KEYWORDS = ['쿠팡이츠','배달의민족','배민','요기요','땡겨요','식당','김밥','치킨','피자','버거','맥도날드','롯데리아','카페','커피',
-  '스타벅스','이디야','메가커피','빽다방','컴포즈','투썸','베이커리','파리바게뜨','뚜레쥬르','분식','국밥','점심','저녁','편의점','CU','GS25','세븐일레븐','이마트24'];
 
 /* ===== 저장소 =====
   monthly: 한 달 생활비(매달 이 금액으로 잔액 리셋), daily: 하루 기준 금액
-  categories: 출금 카테고리 [{id,name,keywords}], rules: 메모 → 카테고리 (직접 고르면 학습)
+  categories: 출금 카테고리 [{id,name}] (기타는 항상 마지막)
   items: 지출 [{id,date:'YYYY-MM-DD',amount,memo,categoryId,created}] */
 let S;
 function load() {
@@ -112,17 +115,16 @@ function load() {
           memo: t.party || t.memo || '', categoryId: t.categoryId || null, created: t.created || 0 }));
         if (Array.isArray(old.categories)) S.categories = old.categories.filter(c => (c.type || 'out') === 'out')
           .map(c => ({ id: c.id, name: c.name, keywords: c.keywords || [] }));
-        if (old.rules) S.rules = Object.fromEntries(Object.entries(old.rules).filter(([k]) => !k.startsWith('in:')));
       }
     } catch (e) {}
   }
   if (!Array.isArray(S.items)) S.items = [];
   if (!S.monthly) S.monthly = 900000;
   if (!S.daily) S.daily = 25000;
-  if (!Array.isArray(S.categories) || !S.categories.length) S.categories = [{ id: 'food', name: '식비', keywords: FOOD_KEYWORDS }];
-  if (!S.rules) S.rules = {};
-  if (!S.categories.some(c => c.id === ADJUST)) S.categories.push({ id: ADJUST, name: '잔액조정', keywords: [] });
-  for (const i of S.items) if (!i.categoryId) i.categoryId = autoCategory(i.memo);
+  if (!Array.isArray(S.categories) || !S.categories.length) S.categories = [{ id: 'food', name: '식비' }];
+  // 잔액조정은 카테고리 목록에서 빼고(기록 화면 위쪽 전환으로 따로 입력), 기타는 항상 맨 마지막
+  S.categories = S.categories.filter(c => c.id !== ADJUST && c.id !== ETC).concat([{ id: ETC, name: (S.categories.find(c => c.id === ETC) || {}).name || '기타' }]);
+  for (const i of S.items) if (!i.categoryId || (i.categoryId !== ADJUST && !S.categories.some(c => c.id === i.categoryId))) i.categoryId = ETC;
   save();
 }
 function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
@@ -139,23 +141,11 @@ const todayStr = () => ymd(new Date());
 const daysIn = (y, m) => new Date(y, m + 1, 0).getDate();   // m: 0~11
 const parseAmt = v => parseInt(String(v).replace(/[^0-9]/g, ''), 10) || 0;
 const norm = s => String(s || '').replace(/\s+/g, '').toLowerCase();
-const catName = id => (S.categories.find(c => c.id === id) || {}).name || '';
+const catName = id => id === ADJUST ? '잔액조정' : (S.categories.find(c => c.id === id) || {}).name || '';
+const addCategory = c => S.categories.splice(S.categories.length - 1, 0, c);   // 기타 앞에 넣기
 function toast(msg) {
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
   document.body.appendChild(t); setTimeout(() => t.remove(), 2600);
-}
-
-/* ===== 자동 분류 ===== */
-function autoCategory(memo) {
-  const p = norm(memo); if (!p) return null;
-  if (S.rules[p] && S.rules[p] !== ADJUST && S.categories.some(c => c.id === S.rules[p])) return S.rules[p];
-  for (const c of S.categories) for (const k of (c.keywords || [])) if (k && p.includes(norm(k))) return c.id;
-  return null;
-}
-function learn(memo, catId) {
-  const p = norm(memo); if (!p) return;
-  S.rules[p] = catId;
-  for (const i of S.items) if (!i.categoryId && norm(i.memo) === p) i.categoryId = catId;
 }
 
 /* ===== 계산 =====
@@ -219,11 +209,11 @@ function render() {
     <div class="cal">${cells}</div>
   </div>
   <div class="card">
-    <div class="list-h"><b>${sm}월 ${sd}일 (${dow})</b><span class="small muted">${list.length ? won(list.reduce((s, i) => s + i.amount, 0)) : ''}</span></div>
+    <div class="list-h"><b>${sm}월 ${sd}일 (${dow})</b><span class="small muted">${list.some(isSpend) ? won(list.filter(isSpend).reduce((s, i) => s + i.amount, 0)) : ''}</span></div>
     ${list.length ? list.map(i => `<button class="item" data-edit="${i.id}"><div class="main">
-        <div class="t">${esc(i.memo) || '<span class="muted">메모 없음</span>'}</div>
-        ${i.categoryId && catName(i.categoryId) ? `<span class="tag">${esc(catName(i.categoryId))}</span>` : '<span class="tag un">미분류</span>'}</div>
-        <span class="amt">${won(i.amount)}</span></button>`).join('')
+        <div class="t">${esc(i.memo) || `<span class="muted">${i.categoryId === ADJUST ? '잔액조정' : '메모 없음'}</span>`}</div>
+        <span class="tag">${esc(catName(i.categoryId))}</span></div>
+        <span class="amt">${i.categoryId === ADJUST ? (i.amount > 0 ? '잔액 −' : '잔액 +') + won(Math.abs(i.amount)) : won(i.amount)}</span></button>`).join('')
       : `<div class="empty">기록 없음</div>`}
   </div>`;
 }
@@ -245,43 +235,81 @@ const moneyInput = inp => inp.addEventListener('input', () => { const v = parseA
 
 function itemSheet(item) {
   const isNew = !item;
-  const it = item ? { ...item } : { date: selDay, amount: '', memo: '', categoryId: null };
-  const recent = [...new Set(S.items.slice().sort((a, b) => (b.created || 0) - (a.created || 0)).map(i => i.memo).filter(Boolean))].slice(0, 8);
-  openSheet(isNew ? '지출 기록' : '지출 수정', `
-    <div class="field"><input class="inp big" id="f-amt" inputmode="numeric" placeholder="금액" autocomplete="off" value="${it.amount ? Number(it.amount).toLocaleString('ko-KR') : ''}"></div>
-    <div class="field"><label>메모</label><input class="inp" id="f-memo" placeholder="예: 쿠팡이츠, 점심" autocomplete="off" value="${esc(it.memo)}">
-      ${recent.length ? `<div class="chips mt">${recent.map(m => `<button class="chip" data-memo="${esc(m)}">${esc(m)}</button>`).join('')}</div>` : ''}</div>
-    <div class="field"><label>카테고리</label>
-      <div class="chips" id="f-cat"><button class="chip" data-v="">자동</button>${S.categories.map(c => `<button class="chip" data-v="${c.id}">${esc(c.name)}</button>`).join('')}</div></div>
+  const it = item ? { ...item } : { date: selDay, amount: '', memo: '', categoryId: ETC };
+  let mode = it.categoryId === ADJUST ? 'adjust' : 'spend';      // 지출 / 잔액조정
+  let adjMode = 'actual';                                          // 실제 잔액 / ± 금액
+  let sign = it.categoryId === ADJUST && it.amount < 0 ? '+' : '-';
+  if (!isNew && mode === 'adjust') adjMode = 'delta';
+  let choice = it.categoryId === ADJUST ? ETC : it.categoryId;
+  const recent = [...new Set(S.items.filter(i => i.categoryId !== ADJUST).sort((a, b) => (b.created || 0) - (a.created || 0)).map(i => i.memo).filter(Boolean))].slice(0, 8);
+  // 이 기록을 빼고 계산한 그 달 잔액
+  const balanceWithout = date => S.monthly - S.items.filter(i => i.id !== it.id && i.date.startsWith(date.slice(0, 7))).reduce((s, i) => s + i.amount, 0);
+  const segBtn = (grp, v, label, on) => `<button data-${grp}="${v}" class="${on ? 'on' : ''}">${label}</button>`;
+  openSheet(isNew ? '기록' : '수정', `
+    <div class="field seg" id="f-mode">${segBtn('mode', 'spend', '지출', mode === 'spend')}${segBtn('mode', 'adjust', '잔액조정', mode === 'adjust')}</div>
+    <div id="f-adj">
+      <div class="field seg">${segBtn('adj', 'actual', '실제 잔액 입력', adjMode === 'actual')}${segBtn('adj', 'delta', '± 금액 입력', adjMode === 'delta')}</div>
+      <div class="field seg" id="f-sign">${segBtn('sign', '-', '− 잔액 줄이기', sign === '-')}${segBtn('sign', '+', '+ 잔액 늘리기', sign === '+')}</div>
+      <div class="field small muted" id="f-cur"></div>
+    </div>
+    <div class="field"><input class="inp big" id="f-amt" inputmode="numeric" autocomplete="off"
+      value="${it.amount ? Math.abs(Number(it.amount)).toLocaleString('ko-KR') : ''}"></div>
+    <div class="field"><label>메모</label><input class="inp" id="f-memo" autocomplete="off" value="${esc(it.memo)}">
+      <div class="chips mt" id="f-recent">${recent.map(m => `<button class="chip" data-memo="${esc(m)}">${esc(m)}</button>`).join('')}</div></div>
+    <div class="field" id="f-catbox"><label>카테고리</label>
+      <div class="chips" id="f-cat">${S.categories.map(c => `<button class="chip" data-v="${c.id}">${esc(c.name)}</button>`).join('')}</div></div>
     <div class="field"><label>날짜</label><input class="inp" type="date" id="f-date" value="${it.date}"></div>
     <button class="btn" id="f-save">${isNew ? '기록하기' : '저장'}</button>
     ${isNew ? '' : '<button class="btn red" id="f-del">삭제</button>'}`, el => {
-    const amt = $('#f-amt', el), memo = $('#f-memo', el);
+    const amt = $('#f-amt', el), memo = $('#f-memo', el), date = $('#f-date', el);
     moneyInput(amt);
-    let choice = it.categoryId || '';
     const paint = () => {
-      $('#f-cat', el).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === choice));
+      el.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+      el.querySelectorAll('[data-adj]').forEach(b => b.classList.toggle('on', b.dataset.adj === adjMode));
+      el.querySelectorAll('[data-sign]').forEach(b => b.classList.toggle('on', b.dataset.sign === sign));
+      el.querySelectorAll('#f-cat button').forEach(b => b.classList.toggle('on', b.dataset.v === choice));
+      $('#f-adj', el).hidden = mode !== 'adjust';
+      $('#f-sign', el).hidden = adjMode !== 'delta';
+      $('#f-catbox', el).hidden = mode === 'adjust';
+      $('#f-recent', el).hidden = mode === 'adjust';
+      $('#f-cur', el).textContent = `지금 앱 잔액 ${won(balanceWithout(date.value || selDay))}`;
+      amt.placeholder = mode === 'adjust' && adjMode === 'actual' ? '실제 잔액' : '금액';
     };
-    $('#f-cat', el).addEventListener('click', e => { const b = e.target.closest('button'); if (b) { choice = b.dataset.v; paint(); } });
-    memo.addEventListener('input', paint);
-    el.querySelectorAll('[data-memo]').forEach(b => b.onclick = () => { memo.value = b.dataset.memo; paint(); });
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-mode],[data-adj],[data-sign],#f-cat button,[data-memo]'); if (!b) return;
+      if (b.dataset.mode) mode = b.dataset.mode;
+      else if (b.dataset.adj) adjMode = b.dataset.adj;
+      else if (b.dataset.sign) sign = b.dataset.sign;
+      else if (b.dataset.memo) memo.value = b.dataset.memo;
+      else choice = b.dataset.v;
+      paint();
+    });
+    date.addEventListener('change', paint);
     paint();
     if (isNew) setTimeout(() => amt.focus(), 50);
     $('#f-save', el).onclick = () => {
-      const amount = parseAmt(amt.value);
-      if (!amount) { toast('금액을 적어주세요'); amt.focus(); return; }
-      const m = memo.value.trim();
-      const rec = { ...it, amount, memo: m, date: $('#f-date', el).value || selDay, categoryId: choice || autoCategory(m) || null };
-      if (choice && choice !== ADJUST) learn(m, choice);
+      const v = parseAmt(amt.value);
+      const d = date.value || selDay;
+      let rec;
+      if (mode === 'adjust') {
+        // 저장 값: 양수면 잔액 감소, 음수면 잔액 증가
+        let delta;
+        if (adjMode === 'actual') { if (!amt.value.trim()) { toast('실제 잔액을 적어주세요'); amt.focus(); return; } delta = balanceWithout(d) - v; }
+        else { if (!v) { toast('금액을 적어주세요'); amt.focus(); return; } delta = sign === '-' ? v : -v; }
+        if (!delta) { toast('잔액이 이미 같아요'); return; }
+        rec = { ...it, amount: delta, memo: memo.value.trim(), date: d, categoryId: ADJUST };
+      } else {
+        if (!v) { toast('금액을 적어주세요'); amt.focus(); return; }
+        rec = { ...it, amount: v, memo: memo.value.trim(), date: d, categoryId: choice || ETC };
+      }
       if (isNew) { rec.id = uid(); rec.created = Date.now(); S.items.push(rec); }
       else S.items[S.items.findIndex(x => x.id === rec.id)] = rec;
       save(); closeSheet();
       selDay = rec.date; view = new Date(rec.date.slice(0, 7) + '-01T00:00'); render();
-      const st = stats(ym(new Date()));
-      toast(`${won(amount)} 기록${rec.categoryId ? '' : ' (미분류)'}` + (st.current ? ` · 잔액 ${won(st.balance)}` : ''));
+      toast(`잔액 ${won(stats(rec.date.slice(0, 7)).balance)}`);
     };
     const del = $('#f-del', el);
-    if (del) del.onclick = () => askConfirm('이 지출을 삭제할까요?', '삭제', () => { S.items = S.items.filter(x => x.id !== it.id); save(); render(); });
+    if (del) del.onclick = () => askConfirm('이 기록을 삭제할까요?', '삭제', () => { S.items = S.items.filter(x => x.id !== it.id); save(); render(); });
   });
 }
 
@@ -290,20 +318,18 @@ function catSheet(cat) {
   const c = cat ? { ...cat, keywords: [...(cat.keywords || [])] } : { name: '', keywords: [] };
   openSheet(isNew ? '카테고리 만들기' : '카테고리 수정', `
     <div class="field"><label>카테고리</label><input class="inp" id="k-name" placeholder="예: 교통, 쇼핑" value="${esc(c.name)}"></div>
-    <button class="btn" id="k-save">저장</button>${isNew || c.id === ADJUST ? '' : '<button class="btn red" id="k-del">삭제</button>'}`, el => {
+    <button class="btn" id="k-save">저장</button>${isNew || c.id === ETC ? '' : '<button class="btn red" id="k-del">삭제</button>'}`, el => {
     if (isNew) setTimeout(() => $('#k-name', el).focus(), 50);
     $('#k-save', el).onclick = () => {
       c.name = $('#k-name', el).value.trim();
       if (!c.name) { toast('이름을 적어주세요'); return; }
-      if (isNew) { c.id = uid(); S.categories.push(c); } else S.categories[S.categories.findIndex(x => x.id === c.id)] = c;
-      for (const i of S.items) if (!i.categoryId) { const a = autoCategory(i.memo); if (a) i.categoryId = a; }
+      if (isNew) { c.id = uid(); addCategory(c); } else S.categories[S.categories.findIndex(x => x.id === c.id)] = c;
       save(); render(); settingsSheet();
     };
     const del = $('#k-del', el);
-    if (del) del.onclick = () => askConfirm(`'${esc(c.name)}' 카테고리를 삭제할까요? 이 카테고리의 지출은 미분류로 바뀌어요.`, '삭제', () => {
+    if (del) del.onclick = () => askConfirm(`'${esc(c.name)}' 카테고리를 삭제할까요? 이 카테고리의 지출은 기타로 바뀌어요.`, '삭제', () => {
       S.categories = S.categories.filter(x => x.id !== c.id);
-      for (const i of S.items) if (i.categoryId === c.id) i.categoryId = null;
-      for (const k of Object.keys(S.rules)) if (S.rules[k] === c.id) delete S.rules[k];
+      for (const i of S.items) if (i.categoryId === c.id) i.categoryId = ETC;
       save(); render(); settingsSheet();
     });
   });
