@@ -68,8 +68,10 @@ input,textarea{font:inherit;color:inherit}
 .field label{display:block;font-size:13px;color:var(--sub);margin-bottom:6px}
 .inp{width:100%;min-width:0;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff;font-size:16px}
 .inp.big{font-size:28px;font-weight:700;border:0;border-bottom:2px solid var(--blue);border-radius:0;padding:6px 0;outline:none}
-.dmrow{display:flex;gap:8px}
-.dmrow #f-memo{flex:1;min-height:40px;padding:8px 12px;font-size:15px}
+.dmrow{display:flex;gap:8px;text-align:left}
+.dmrow .dcol{flex:none}
+.dmrow .mcol{flex:1;min-width:0}
+.dmrow #f-memo{width:100%;min-height:40px;padding:8px 12px;font-size:15px}
 input[type=date].inp{-webkit-appearance:none;appearance:none;display:block;flex:none;width:150px;min-height:40px;padding:8px 12px;font-size:15px;text-align:left}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips.mt{margin-top:8px}
@@ -279,7 +281,6 @@ function itemSheet(item) {
   const it = item ? { ...item } : { date: selDay, amount: '', memo: '', categoryId: ETC };
   let mode = it.categoryId === ADJUST ? 'adjust' : 'spend';      // 지출 / 잔액조정
   let choice = it.categoryId === ADJUST ? ETC : it.categoryId;
-  const recent = [...new Set(S.items.filter(i => i.categoryId !== ADJUST).sort((a, b) => (b.created || 0) - (a.created || 0)).map(i => i.memo).filter(Boolean))].slice(0, 8);
   // 이 기록을 빼고 계산한 그 달 잔액
   const segBtn = (grp, v, label, on) => `<button data-${grp}="${v}" class="${on ? 'on' : ''}">${label}</button>`;
   openSheet(isNew ? '기록' : '수정', `
@@ -288,9 +289,9 @@ function itemSheet(item) {
       value="${it.amount || it.categoryId === ADJUST ? (it.categoryId === ADJUST ? it.actual : Number(it.amount)).toLocaleString('ko-KR') : ''}"></div>
     <div class="field" id="f-catbox"><label>카테고리</label>
       <div class="chips" id="f-cat">${S.categories.map(c => `<button class="chip" data-v="${c.id}">${esc(c.name)}</button>`).join('')}</div></div>
-    <div class="field" id="f-dmbox"><label>날짜 · 메모</label>
-      <div class="dmrow"><input class="inp" type="date" id="f-date" value="${it.date}"><input class="inp" id="f-memo" placeholder="메모" autocomplete="off" value="${esc(it.memo)}"></div>
-      <div class="chips mt" id="f-recent">${recent.map(m => `<button class="chip" data-memo="${esc(m)}">${esc(m)}</button>`).join('')}</div></div>
+    <div class="field dmrow" id="f-dmbox">
+      <div class="dcol"><label>날짜</label><input class="inp" type="date" id="f-date" value="${it.date}"></div>
+      <div class="mcol"><label>메모</label><input class="inp" id="f-memo" autocomplete="off" value="${esc(it.memo)}"></div></div>
     <div class="btnrow"><button class="btn" id="f-save">${isNew ? '기록하기' : '저장'}</button>${isNew ? '' : '<button class="btn red" id="f-del">삭제</button>'}</div>`, el => {
     const amt = $('#f-amt', el), memo = $('#f-memo', el), date = $('#f-date', el);
     moneyInput(amt);
@@ -301,9 +302,8 @@ function itemSheet(item) {
       amt.placeholder = mode === 'adjust' ? '실제 잔액' : '금액';
     };
     el.addEventListener('click', e => {
-      const b = e.target.closest('[data-mode],#f-cat button,[data-memo]'); if (!b) return;
+      const b = e.target.closest('[data-mode],#f-cat button'); if (!b) return;
       if (b.dataset.mode) mode = b.dataset.mode;
-      else if (b.dataset.memo) memo.value = b.dataset.memo;
       else choice = b.dataset.v;
       paint();
     });
