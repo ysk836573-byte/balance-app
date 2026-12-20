@@ -237,9 +237,6 @@ function itemSheet(item) {
   const isNew = !item;
   const it = item ? { ...item } : { date: selDay, amount: '', memo: '', categoryId: ETC };
   let mode = it.categoryId === ADJUST ? 'adjust' : 'spend';      // 지출 / 잔액조정
-  let adjMode = 'actual';                                          // 실제 잔액 / ± 금액
-  let sign = it.categoryId === ADJUST && it.amount < 0 ? '+' : '-';
-  if (!isNew && mode === 'adjust') adjMode = 'delta';
   let choice = it.categoryId === ADJUST ? ETC : it.categoryId;
   const recent = [...new Set(S.items.filter(i => i.categoryId !== ADJUST).sort((a, b) => (b.created || 0) - (a.created || 0)).map(i => i.memo).filter(Boolean))].slice(0, 8);
   // 이 기록을 빼고 계산한 그 달 잔액
@@ -247,44 +244,30 @@ function itemSheet(item) {
   const segBtn = (grp, v, label, on) => `<button data-${grp}="${v}" class="${on ? 'on' : ''}">${label}</button>`;
   openSheet(isNew ? '기록' : '수정', `
     <div class="field seg" id="f-mode">${segBtn('mode', 'spend', '지출', mode === 'spend')}${segBtn('mode', 'adjust', '잔액조정', mode === 'adjust')}</div>
-    <div id="f-adj">
-      <div class="field seg">${segBtn('adj', 'actual', '실제 잔액 입력', adjMode === 'actual')}${segBtn('adj', 'delta', '± 금액 입력', adjMode === 'delta')}</div>
-      <div class="field seg" id="f-sign">${segBtn('sign', '-', '− 잔액 줄이기', sign === '-')}${segBtn('sign', '+', '+ 잔액 늘리기', sign === '+')}</div>
-      <div class="field small muted" id="f-cur"></div>
-    </div>
     <div class="field"><input class="inp big" id="f-amt" inputmode="numeric" autocomplete="off"
-      value="${it.amount ? Math.abs(Number(it.amount)).toLocaleString('ko-KR') : ''}"></div>
-    <div class="field"><label>메모</label><input class="inp" id="f-memo" autocomplete="off" value="${esc(it.memo)}">
+      value="${it.amount ? (it.categoryId === ADJUST ? balanceWithout(it.date) - it.amount : Number(it.amount)).toLocaleString('ko-KR') : ''}"></div>
+    <div class="field" id="f-memobox"><label>메모</label><input class="inp" id="f-memo" autocomplete="off" value="${esc(it.memo)}">
       <div class="chips mt" id="f-recent">${recent.map(m => `<button class="chip" data-memo="${esc(m)}">${esc(m)}</button>`).join('')}</div></div>
     <div class="field" id="f-catbox"><label>카테고리</label>
       <div class="chips" id="f-cat">${S.categories.map(c => `<button class="chip" data-v="${c.id}">${esc(c.name)}</button>`).join('')}</div></div>
-    <div class="field"><label>날짜</label><input class="inp" type="date" id="f-date" value="${it.date}"></div>
+    <div class="field" id="f-datebox"><label>날짜</label><input class="inp" type="date" id="f-date" value="${it.date}"></div>
     <button class="btn" id="f-save">${isNew ? '기록하기' : '저장'}</button>
     ${isNew ? '' : '<button class="btn red" id="f-del">삭제</button>'}`, el => {
     const amt = $('#f-amt', el), memo = $('#f-memo', el), date = $('#f-date', el);
     moneyInput(amt);
     const paint = () => {
       el.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
-      el.querySelectorAll('[data-adj]').forEach(b => b.classList.toggle('on', b.dataset.adj === adjMode));
-      el.querySelectorAll('[data-sign]').forEach(b => b.classList.toggle('on', b.dataset.sign === sign));
       el.querySelectorAll('#f-cat button').forEach(b => b.classList.toggle('on', b.dataset.v === choice));
-      $('#f-adj', el).hidden = mode !== 'adjust';
-      $('#f-sign', el).hidden = adjMode !== 'delta';
-      $('#f-catbox', el).hidden = mode === 'adjust';
-      $('#f-recent', el).hidden = mode === 'adjust';
-      $('#f-cur', el).textContent = `지금 앱 잔액 ${won(balanceWithout(date.value || selDay))}`;
-      amt.placeholder = mode === 'adjust' && adjMode === 'actual' ? '실제 잔액' : '금액';
+      for (const id of ['#f-catbox', '#f-memobox', '#f-datebox']) $(id, el).hidden = mode === 'adjust';
+      amt.placeholder = mode === 'adjust' ? '실제 잔액' : '금액';
     };
     el.addEventListener('click', e => {
-      const b = e.target.closest('[data-mode],[data-adj],[data-sign],#f-cat button,[data-memo]'); if (!b) return;
+      const b = e.target.closest('[data-mode],#f-cat button,[data-memo]'); if (!b) return;
       if (b.dataset.mode) mode = b.dataset.mode;
-      else if (b.dataset.adj) adjMode = b.dataset.adj;
-      else if (b.dataset.sign) sign = b.dataset.sign;
       else if (b.dataset.memo) memo.value = b.dataset.memo;
       else choice = b.dataset.v;
       paint();
     });
-    date.addEventListener('change', paint);
     paint();
     if (isNew) setTimeout(() => amt.focus(), 50);
     $('#f-save', el).onclick = () => {
@@ -293,11 +276,10 @@ function itemSheet(item) {
       let rec;
       if (mode === 'adjust') {
         // 저장 값: 양수면 잔액 감소, 음수면 잔액 증가
-        let delta;
-        if (adjMode === 'actual') { if (!amt.value.trim()) { toast('실제 잔액을 적어주세요'); amt.focus(); return; } delta = balanceWithout(d) - v; }
-        else { if (!v) { toast('금액을 적어주세요'); amt.focus(); return; } delta = sign === '-' ? v : -v; }
+        if (!amt.value.trim()) { toast('실제 잔액을 적어주세요'); amt.focus(); return; }
+        const delta = balanceWithout(d) - v;
         if (!delta) { toast('잔액이 이미 같아요'); return; }
-        rec = { ...it, amount: delta, memo: memo.value.trim(), date: d, categoryId: ADJUST };
+        rec = { ...it, amount: delta, memo: '', date: d, categoryId: ADJUST };
       } else {
         if (!v) { toast('금액을 적어주세요'); amt.focus(); return; }
         rec = { ...it, amount: v, memo: memo.value.trim(), date: d, categoryId: choice || ETC };
