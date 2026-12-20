@@ -79,7 +79,11 @@ h2{font-size:17px;margin:0 0 12px}
 .field label{display:block;font-size:13px;color:var(--sub);margin-bottom:6px}
 .inp{width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff;font-size:16px}
 .inp.big{outline:none;font-size:28px;font-weight:700;border:0;border-bottom:2px solid var(--blue);border-radius:0;padding:6px 0}
-.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.row2>div{min-width:0}
+.inp{min-width:0;max-width:100%}
+input[type=date].inp{-webkit-appearance:none;appearance:none;display:block;min-height:48px;text-align:left}
+input[type=date]::-webkit-date-and-time-value{text-align:left}
 /* tabbar */
 .tabbar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);
   display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:10}
