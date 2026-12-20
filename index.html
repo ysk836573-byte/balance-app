@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -13,7 +13,7 @@
 <title>지출 기록</title>
 <style>
 :root{--bg:#f4f5f7;--card:#fff;--text:#191f28;--sub:#6b7684;--line:#e5e8eb;--blue:#3182f6;--red:#f04452}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 html,body{margin:0;background:var(--bg);color:var(--text);
   font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;font-size:15px}
 body{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
@@ -75,6 +75,8 @@ input[type=date].inp{-webkit-appearance:none;appearance:none;display:block;min-h
 .seg button{flex:1;padding:9px 4px;border-radius:9px;font-weight:600;color:var(--sub);font-size:14px}
 .seg button.on{background:#fff;color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.08)}
 [hidden]{display:none!important}
+.seg.mini{display:inline-flex;padding:2px;border-radius:10px}
+.seg.mini button{flex:none;padding:5px 14px;font-size:13px;border-radius:8px}
 .btn{display:block;width:100%;padding:14px;border-radius:12px;background:var(--blue);color:#fff;font-weight:700;text-align:center}
 .btn.gray{background:var(--bg);color:var(--text)}
 .btn.red{background:#ffeef0;color:var(--red)}
@@ -243,14 +245,14 @@ function itemSheet(item) {
   const balanceWithout = date => S.monthly - S.items.filter(i => i.id !== it.id && i.date.startsWith(date.slice(0, 7))).reduce((s, i) => s + i.amount, 0);
   const segBtn = (grp, v, label, on) => `<button data-${grp}="${v}" class="${on ? 'on' : ''}">${label}</button>`;
   openSheet(isNew ? '기록' : '수정', `
-    <div class="field seg" id="f-mode">${segBtn('mode', 'spend', '지출', mode === 'spend')}${segBtn('mode', 'adjust', '잔액조정', mode === 'adjust')}</div>
+    <div class="field seg mini" id="f-mode">${segBtn('mode', 'spend', '지출', mode === 'spend')}${segBtn('mode', 'adjust', '잔액조정', mode === 'adjust')}</div>
     <div class="field"><input class="inp big" id="f-amt" inputmode="numeric" autocomplete="off"
       value="${it.amount ? (it.categoryId === ADJUST ? balanceWithout(it.date) - it.amount : Number(it.amount)).toLocaleString('ko-KR') : ''}"></div>
-    <div class="field" id="f-memobox"><label>메모</label><input class="inp" id="f-memo" autocomplete="off" value="${esc(it.memo)}">
-      <div class="chips mt" id="f-recent">${recent.map(m => `<button class="chip" data-memo="${esc(m)}">${esc(m)}</button>`).join('')}</div></div>
     <div class="field" id="f-catbox"><label>카테고리</label>
       <div class="chips" id="f-cat">${S.categories.map(c => `<button class="chip" data-v="${c.id}">${esc(c.name)}</button>`).join('')}</div></div>
     <div class="field" id="f-datebox"><label>날짜</label><input class="inp" type="date" id="f-date" value="${it.date}"></div>
+    <div class="field" id="f-memobox"><label>메모</label><input class="inp" id="f-memo" autocomplete="off" value="${esc(it.memo)}">
+      <div class="chips mt" id="f-recent">${recent.map(m => `<button class="chip" data-memo="${esc(m)}">${esc(m)}</button>`).join('')}</div></div>
     <button class="btn" id="f-save">${isNew ? '기록하기' : '저장'}</button>
     ${isNew ? '' : '<button class="btn red" id="f-del">삭제</button>'}`, el => {
     const amt = $('#f-amt', el), memo = $('#f-memo', el), date = $('#f-date', el);
