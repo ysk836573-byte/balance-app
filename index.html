@@ -128,6 +128,15 @@ function load() {
   if (!Array.isArray(S.categories) || !S.categories.length) S.categories = [{ id: 'food', name: '식비' }];
   // 잔액조정은 카테고리 목록에서 빼고(기록 화면 위쪽 전환으로 따로 입력), 기타는 항상 맨 마지막
   S.categories = S.categories.filter(c => c.id !== ADJUST && c.id !== ETC).concat([{ id: ETC, name: (S.categories.find(c => c.id === ETC) || {}).name || '기타' }]);
+  // 한 번만: 2026년 12월 1~19일에 기록이 없는 날은 25,000원 기타 지출로 채움 (사용자 요청)
+  if (!S.filled202612) {
+    for (let d = 1; d <= 19; d++) {
+      const ds = '2026-12-' + String(d).padStart(2, '0');
+      if (!S.items.some(i => i.date === ds && i.categoryId !== ADJUST))
+        S.items.push({ id: 'fill' + d, date: ds, amount: 25000, memo: '', categoryId: ETC, created: d });
+    }
+    S.filled202612 = true;
+  }
   for (const i of S.items) if (!i.categoryId || (i.categoryId !== ADJUST && !S.categories.some(c => c.id === i.categoryId))) i.categoryId = ETC;
   save();
 }
