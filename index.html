@@ -77,7 +77,7 @@ input[type=date].inp{-webkit-appearance:none;appearance:none;display:block;min-h
 [hidden]{display:none!important}
 .seg.mini{display:inline-flex;padding:2px;border-radius:10px}
 .seg.mini button{flex:none;padding:5px 14px;font-size:13px;border-radius:8px}
-.btn{display:block;width:100%;padding:14px;border-radius:12px;background:var(--blue);color:#fff;font-weight:700;text-align:center}
+.btn{display:block;width:100%;padding:10px;border-radius:10px;font-size:14px;background:var(--blue);color:#fff;font-weight:700;text-align:center}
 .btn.gray{background:var(--bg);color:var(--text)}
 .btn.red{background:#ffeef0;color:var(--red)}
 .btn+.btn{margin-top:8px}
@@ -290,7 +290,6 @@ function itemSheet(item) {
       else S.items[S.items.findIndex(x => x.id === rec.id)] = rec;
       save(); closeSheet();
       selDay = rec.date; view = new Date(rec.date.slice(0, 7) + '-01T00:00'); render();
-      toast(`잔액 ${won(stats(rec.date.slice(0, 7)).balance)}`);
     };
     const del = $('#f-del', el);
     if (del) del.onclick = () => askConfirm('이 기록을 삭제할까요?', '삭제', () => { S.items = S.items.filter(x => x.id !== it.id); save(); render(); });
@@ -333,7 +332,7 @@ function settingsSheet() {
     moneyInput(mo); moneyInput(da);
     $('#s-save', el).onclick = () => {
       if (!parseAmt(mo.value) || !parseAmt(da.value)) { toast('금액을 적어주세요'); return; }
-      S.monthly = parseAmt(mo.value); S.daily = parseAmt(da.value); save(); closeSheet(); render(); toast('저장했어요');
+      S.monthly = parseAmt(mo.value); S.daily = parseAmt(da.value); save(); closeSheet(); render();
     };
     el.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => catSheet(S.categories.find(c => c.id === b.dataset.cat)));
     $('#s-addcat', el).onclick = () => catSheet();
