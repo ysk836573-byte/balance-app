@@ -100,7 +100,7 @@ const APP_VERSION = 'v1.0.0';
 const KEY = 'spend-app-v2';
 const OLD_KEY = 'balance-app-v1';
 const ETC = 'etc';         // 기타: 삭제 불가, 항상 마지막
-const ADJUST = 'adjust';   // 잔액조정: 잔액에서만 빠지고 쓴 돈에는 안 들어감
+const ADJUST = 'adjust';   // 잔액조정: 적은 실제 잔액(actual)을 그 시점 잔액으로 고정. 쓴 돈에는 안 들어감
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 /* ===== 저장소 =====
@@ -137,6 +137,14 @@ function load() {
     }
     S.filled202612 = true;
   }
+  // 예전 잔액조정(amount = 차이)을 실제 잔액(actual)으로 바꿔 저장
+  for (const month of new Set(S.items.filter(i => i.categoryId === ADJUST && i.actual === undefined).map(i => i.date.slice(0, 7)))) {
+    let bal = S.monthly;
+    for (const i of byTime(S.items.filter(i => i.date.startsWith(month)))) {
+      if (i.categoryId === ADJUST && i.actual === undefined) i.actual = bal - i.amount;
+      bal = i.categoryId === ADJUST ? i.actual : bal - i.amount;
+    }
+  }
   for (const i of S.items) if (!i.categoryId || (i.categoryId !== ADJUST && !S.categories.some(c => c.id === i.categoryId))) i.categoryId = ETC;
   save();
 }
@@ -165,10 +173,20 @@ function toast(msg) {
   사용 가능 금액 = 잔액 ÷ 남은 날수(오늘 포함)
   사용 기대 금액 = 하루 기준(2.5만) + 어제까지 덜 쓴 금액(더 썼으면 그만큼 빠짐) − 오늘 쓴 돈 */
 const isSpend = i => i.categoryId !== ADJUST;
+const byTime = list => list.slice().sort((a, b) => a.date.localeCompare(b.date) || (a.created || 0) - (b.created || 0));
 const spentIn = prefix => S.items.filter(i => isSpend(i) && i.date.startsWith(prefix)).reduce((s, i) => s + i.amount, 0);
-const outIn = prefix => S.items.filter(i => i.date.startsWith(prefix)).reduce((s, i) => s + i.amount, 0);
+// 그 달 기록을 시간순(날짜, 기록한 순서)으로 따라가며 잔액 계산. 잔액조정을 만나면 그 실제 잔액으로 맞춤.
+// 잔액조정 앞의 기록이 바뀌어도 조정 뒤 잔액은 그대로이고, 조정 차이(±)만 바뀜.
+function timeline(month, exceptId) {
+  let bal = S.monthly; const delta = {};
+  for (const i of byTime(S.items.filter(i => i.id !== exceptId && i.date.startsWith(month)))) {
+    if (i.categoryId === ADJUST) { delta[i.id] = i.actual - bal; bal = i.actual; }
+    else bal -= i.amount;
+  }
+  return { balance: bal, delta };
+}
 function stats(month) {
-  const spent = spentIn(month), balance = S.monthly - outIn(month);
+  const spent = spentIn(month), balance = timeline(month).balance;
   const now = new Date();
   if (month !== ym(now)) return { spent, balance, current: false };
   const today = todayStr(), d = now.getDate();
@@ -199,6 +217,7 @@ function render() {
     cells += `<button class="day ${ds === todayStr() ? 'today' : ''} ${ds === selDay ? 'sel' : ''}" data-day="${ds}">
       <div class="n">${d}</div>${byDay[ds] ? `<div class="s">${byDay[ds].toLocaleString('ko-KR')}</div>` : ''}</button>`;
   }
+  const deltas = timeline(month).delta;
   const list = S.items.filter(i => i.date === selDay).sort((a, b) => (a.created || 0) - (b.created || 0));
   const [, sm, sd] = selDay.split('-').map(Number);
   const dow = '일월화수목금토'[new Date(selDay + 'T00:00').getDay()];
@@ -231,7 +250,7 @@ function render() {
     ${list.length ? list.map(i => `<button class="item" data-edit="${i.id}"><div class="main">
         <div class="t">${esc(i.memo) || `<span class="muted">${i.categoryId === ADJUST ? '잔액조정' : '메모 없음'}</span>`}</div>
         <span class="tag">${esc(catName(i.categoryId))}</span></div>
-        <span class="amt">${i.categoryId === ADJUST ? (i.amount > 0 ? '잔액 −' : '잔액 +') + won(Math.abs(i.amount)) : won(i.amount)}</span></button>`).join('')
+        <span class="amt">${i.categoryId === ADJUST ? (deltas[i.id] < 0 ? '잔액 −' : '잔액 +') + won(Math.abs(deltas[i.id] || 0)) : won(i.amount)}</span></button>`).join('')
       : `<div class="empty">기록 없음</div>`}
   </div>`;
 }
@@ -258,12 +277,11 @@ function itemSheet(item) {
   let choice = it.categoryId === ADJUST ? ETC : it.categoryId;
   const recent = [...new Set(S.items.filter(i => i.categoryId !== ADJUST).sort((a, b) => (b.created || 0) - (a.created || 0)).map(i => i.memo).filter(Boolean))].slice(0, 8);
   // 이 기록을 빼고 계산한 그 달 잔액
-  const balanceWithout = date => S.monthly - S.items.filter(i => i.id !== it.id && i.date.startsWith(date.slice(0, 7))).reduce((s, i) => s + i.amount, 0);
   const segBtn = (grp, v, label, on) => `<button data-${grp}="${v}" class="${on ? 'on' : ''}">${label}</button>`;
   openSheet(isNew ? '기록' : '수정', `
     <div class="field seg mini" id="f-mode">${segBtn('mode', 'spend', '지출', mode === 'spend')}${segBtn('mode', 'adjust', '잔액조정', mode === 'adjust')}</div>
     <div class="field"><input class="inp big" id="f-amt" inputmode="numeric" autocomplete="off"
-      value="${it.amount ? (it.categoryId === ADJUST ? balanceWithout(it.date) - it.amount : Number(it.amount)).toLocaleString('ko-KR') : ''}"></div>
+      value="${it.amount || it.categoryId === ADJUST ? (it.categoryId === ADJUST ? it.actual : Number(it.amount)).toLocaleString('ko-KR') : ''}"></div>
     <div class="field" id="f-catbox"><label>카테고리</label>
       <div class="chips" id="f-cat">${S.categories.map(c => `<button class="chip" data-v="${c.id}">${esc(c.name)}</button>`).join('')}</div></div>
     <div class="field" id="f-datebox"><label>날짜</label><input class="inp" type="date" id="f-date" value="${it.date}"></div>
@@ -293,11 +311,8 @@ function itemSheet(item) {
       const d = date.value || selDay;
       let rec;
       if (mode === 'adjust') {
-        // 저장 값: 양수면 잔액 감소, 음수면 잔액 증가
         if (!amt.value.trim()) { toast('실제 잔액을 적어주세요'); amt.focus(); return; }
-        const delta = balanceWithout(d) - v;
-        if (!delta) { toast('잔액이 이미 같아요'); return; }
-        rec = { ...it, amount: delta, memo: '', date: d, categoryId: ADJUST };
+        rec = { ...it, actual: v, amount: 0, memo: '', date: d, categoryId: ADJUST };
       } else {
         if (!v) { toast('금액을 적어주세요'); amt.focus(); return; }
         rec = { ...it, amount: v, memo: memo.value.trim(), date: d, categoryId: choice || ETC };
