@@ -16,7 +16,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 html,body{margin:0;background:var(--bg);color:var(--text);
   font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;font-size:15px}
-body{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 input,textarea{font:inherit;color:inherit}
 .wrap{max-width:520px;margin:0 auto;padding:calc(12px + env(safe-area-inset-top)) 14px 0}
@@ -56,8 +56,21 @@ input,textarea{font:inherit;color:inherit}
 .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:999px;background:var(--bg);color:var(--sub);margin-top:3px}
 .tag.un{background:#fff4e6;color:#d9480f}
 .empty{padding:18px 0;text-align:center;color:var(--sub)}
-.fab{position:fixed;right:max(18px,calc(50% - 242px));bottom:calc(24px + env(safe-area-inset-bottom));width:60px;height:60px;border-radius:50%;
+.fab{position:fixed;right:max(18px,calc(50% - 242px));bottom:calc(68px + env(safe-area-inset-bottom));width:60px;height:60px;border-radius:50%;
   background:var(--blue);color:#fff;font-size:32px;box-shadow:0 6px 16px rgba(49,130,246,.4);z-index:5;line-height:1}
+/* 아래 탭 */
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:4;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabs div{display:flex;max-width:520px;margin:0 auto}
+.tabs button{flex:1;height:52px;font-size:15px;font-weight:600;color:var(--sub)}
+.tabs button.on{color:var(--blue)}
+/* 통계 */
+.pie{display:block;width:100%;max-width:270px;margin:16px auto 10px}
+.pie [data-pick]{stroke:var(--card);stroke-width:2;stroke-linejoin:round;cursor:pointer}
+.pie .off{opacity:.3}
+.pie text{font-size:13px;font-weight:700;text-anchor:middle;pointer-events:none}
+.item.off{opacity:.4}
+.dot{width:12px;height:12px;border-radius:4px;flex:none}
+.pct{color:var(--sub);font-size:13px;width:42px;text-align:right;flex:none}
 /* sheet */
 .dim{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:20;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:#fff;width:100%;max-width:520px;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto}
@@ -91,7 +104,7 @@ input[type=date].inp{-webkit-appearance:none;appearance:none;display:block;flex:
 .btnrow{display:flex;gap:8px}
 .btnrow .btn{flex:1;margin-top:0}
 .sec{font-size:15px;font-weight:700;margin:22px 0 8px}
-.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(100px + env(safe-area-inset-bottom));background:rgba(25,31,40,.92);color:#fff;
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(140px + env(safe-area-inset-bottom));background:rgba(25,31,40,.92);color:#fff;
   padding:11px 16px;border-radius:12px;font-size:14px;z-index:30;max-width:90%;text-align:center}
 .ver{font-size:12px;color:var(--sub);margin-top:18px;text-align:left}
 </style>
@@ -99,6 +112,7 @@ input[type=date].inp{-webkit-appearance:none;appearance:none;display:block;flex:
 <body>
 <div class="wrap" id="app"></div>
 <button class="fab" id="fab" aria-label="지출 기록">+</button>
+<nav class="tabs"><div><button data-tab="log">기록</button><button data-tab="stats">통계</button></div></nav>
 <div id="layer"></div>
 
 <script>
@@ -112,7 +126,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 
 /* ===== 저장소 =====
   monthly: 한 달 생활비(매달 이 금액으로 잔액 리셋), daily: 하루 기준 금액
-  categories: 출금 카테고리 [{id,name}] (기타는 항상 마지막)
+  categories: 출금 카테고리 [{id,name,color}] (기타는 항상 마지막, color: 통계 색 번호)
   items: 지출 [{id,date:'YYYY-MM-DD',amount,memo,categoryId,created}] */
 let S;
 function load() {
@@ -135,6 +149,7 @@ function load() {
   if (!Array.isArray(S.categories) || !S.categories.length) S.categories = [{ id: 'food', name: '식비' }];
   // 잔액조정은 카테고리 목록에서 빼고(기록 화면 위쪽 전환으로 따로 입력), 기타는 항상 맨 마지막
   S.categories = S.categories.filter(c => c.id !== ADJUST && c.id !== ETC).concat([{ id: ETC, name: (S.categories.find(c => c.id === ETC) || {}).name || '기타' }]);
+  S.categories.forEach(giveColor);
   // 한 번만: 2026년 12월 1~19일에 기록이 없는 날은 25,000원 기타 지출로 채움 (사용자 요청)
   if (!S.filled202612) {
     for (let d = 1; d <= 19; d++) {
@@ -169,7 +184,15 @@ const daysIn = (y, m) => new Date(y, m + 1, 0).getDate();   // m: 0~11
 const parseAmt = v => parseInt(String(v).replace(/[^0-9]/g, ''), 10) || 0;
 const norm = s => String(s || '').replace(/\s+/g, '').toLowerCase();
 const catName = id => id === ADJUST ? '잔액조정' : (S.categories.find(c => c.id === id) || {}).name || '';
-const addCategory = c => S.categories.splice(S.categories.length - 1, 0, c);   // 기타 앞에 넣기
+const addCategory = c => { S.categories.splice(S.categories.length - 1, 0, c); giveColor(c); };   // 기타 앞에 넣기
+// 통계 색: 카테고리마다 한 번 정해지면 바뀌지 않음. 기타와 9번째부터는 회색
+const COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+function giveColor(c) {
+  if (c.id === ETC || COLORS[c.color]) return;
+  const free = COLORS.findIndex((_, n) => !S.categories.some(x => x.color === n));
+  if (free >= 0) c.color = free; else delete c.color;
+}
+const catColor = c => c.id === ETC ? '#6b7684' : COLORS[c.color] || '#98a2ae';
 function toast(msg) {
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
   document.body.appendChild(t); setTimeout(() => t.remove(), 2600);
@@ -210,8 +233,58 @@ function stats(month) {
 /* ===== 화면 ===== */
 let view = new Date(); view.setDate(1);
 let selDay = todayStr();
+let tab = 'log';     // log: 기록, stats: 통계
+let picked = null;   // 통계에서 눌러서 강조한 카테고리
+
+const topBar = () => `
+  <div class="top">
+    <button class="navbtn" data-nav="-1" aria-label="이전 달">‹</button>
+    <b>${view.getFullYear()}년 ${view.getMonth() + 1}월</b>
+    <div style="display:flex"><button class="navbtn" data-nav="1" aria-label="다음 달">›</button><button class="gear" data-act="settings" aria-label="설정">⚙️</button></div>
+  </div>`;
 
 function render() {
+  document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  $('#fab').hidden = tab !== 'log';
+  if (tab === 'stats') renderStats(); else renderLog();
+}
+
+function pieSvg(rows, total) {
+  const C = 120, R = 116, at = (f, r) => [C + r * Math.sin(f * 2 * Math.PI), C - r * Math.cos(f * 2 * Math.PI)].map(n => n.toFixed(2)).join(' ');
+  let from = 0, shapes = '', labels = '';
+  for (const { c, sum } of rows) {
+    const f = sum / total, to = from + f, off = picked && picked !== c.id ? 'off' : '';
+    const attr = `data-pick="${c.id}" class="${off}" fill="${catColor(c)}"`;
+    shapes += rows.length === 1 ? `<circle ${attr} cx="${C}" cy="${C}" r="${R}"/>`
+      : `<path ${attr} d="M${C} ${C}L${at(from, R)}A${R} ${R} 0 ${f > .5 ? 1 : 0} 1 ${at(to, R)}Z"/>`;
+    if (f >= .08) {   // 작은 조각은 아래 목록에서만 이름을 보여줌
+      const [x, y] = rows.length === 1 ? [C, C] : at((from + to) / 2, R * .66).split(' ');
+      const name = c.name.length > 5 ? c.name.slice(0, 4) + '…' : c.name;
+      labels += `<text class="${off}" x="${x}" y="${y}" fill="${c.color === 3 ? '#191f28' : '#fff'}">${esc(name)}<tspan x="${x}" dy="16">${pctText(f)}</tspan></text>`;
+    }
+    from = to;
+  }
+  return `<svg class="pie" viewBox="0 0 240 240" role="img" aria-label="카테고리별 지출 비율">${shapes}${labels}</svg>`;
+}
+const pctText = f => f < .01 ? '&lt;1%' : Math.round(f * 100) + '%';
+
+function renderStats() {
+  const month = ym(view), total = spentIn(month);
+  const rows = S.categories.map(c => ({ c, sum: S.items.filter(i => i.categoryId === c.id && i.date.startsWith(month)).reduce((s, i) => s + i.amount, 0) }))
+    .filter(r => r.sum > 0).sort((a, b) => b.sum - a.sum);
+  if (!rows.some(r => r.c.id === picked)) picked = null;
+  $('#app').innerHTML = `${topBar()}
+  <div class="card">
+    <div class="bal-label">${view.getMonth() + 1}월 쓴 돈</div>
+    <div class="bal">${won(total)}</div>
+    ${rows.length ? pieSvg(rows, total) + rows.map(({ c, sum }) => `<button class="item ${picked && picked !== c.id ? 'off' : ''}" data-pick="${c.id}">
+      <span class="dot" style="background:${catColor(c)}"></span><div class="main"><div class="t">${esc(c.name)}</div></div>
+      <span class="amt">${won(sum)}</span><span class="pct">${pctText(sum / total)}</span></button>`).join('')
+      : '<div class="empty">기록 없음</div>'}
+  </div>`;
+}
+
+function renderLog() {
   const month = ym(view), st = stats(month);
   const y = view.getFullYear(), m = view.getMonth();
   const first = new Date(y, m, 1).getDay(), dim = daysIn(y, m);
@@ -229,12 +302,7 @@ function render() {
   const [, sm, sd] = selDay.split('-').map(Number);
   const dow = '일월화수목금토'[new Date(selDay + 'T00:00').getDay()];
 
-  $('#app').innerHTML = `
-  <div class="top">
-    <button class="navbtn" data-nav="-1" aria-label="이전 달">‹</button>
-    <b>${y}년 ${m + 1}월</b>
-    <div style="display:flex"><button class="navbtn" data-nav="1" aria-label="다음 달">›</button><button class="gear" data-act="settings" aria-label="설정">⚙️</button></div>
-  </div>
+  $('#app').innerHTML = `${topBar()}
   <div class="card">
     <div class="bal-label">잔액</div>
     <div class="bal ${st.balance < 0 ? 'neg' : ''}">${won(st.balance)}</div>
@@ -370,12 +438,14 @@ function settingsSheet() {
 
 /* ===== 이벤트 ===== */
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-nav],[data-day],[data-edit],[data-act]');
+  const el = e.target.closest('[data-nav],[data-day],[data-edit],[data-act],[data-tab],[data-pick]');
   if (!el || el.closest('#layer')) return;
   if (el.dataset.nav) {
     view.setMonth(view.getMonth() + +el.dataset.nav);
     const vm = ym(view); selDay = vm === ym(new Date()) ? todayStr() : vm + '-01'; render();
   }
+  else if (el.dataset.tab) { if (tab !== el.dataset.tab) { tab = el.dataset.tab; picked = null; render(); scrollTo(0, 0); } }
+  else if (el.dataset.pick) { picked = picked === el.dataset.pick ? null : el.dataset.pick; render(); }
   else if (el.dataset.day) { selDay = el.dataset.day; render(); }
   else if (el.dataset.edit) itemSheet(S.items.find(i => i.id === el.dataset.edit));
   else if (el.dataset.act === 'settings') settingsSheet();
