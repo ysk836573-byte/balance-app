@@ -99,6 +99,9 @@ input[type=date].inp{-webkit-appearance:none;appearance:none;display:block;flex:
 [hidden]{display:none!important}
 .seg.mini{display:inline-flex;padding:2px;border-radius:10px}
 .seg.mini button{flex:none;padding:5px 14px;font-size:13px;border-radius:8px}
+.diffrow{display:flex;gap:8px;align-items:center}
+.diffrow .seg{flex:none}
+.diffrow .inp{flex:1}
 .btn{display:block;width:100%;padding:10px;border-radius:10px;font-size:14px;background:var(--blue);color:#fff;font-weight:700;text-align:center}
 .btn.gray{background:var(--bg);color:var(--text)}
 .btn.red{background:#ffeef0;color:var(--red)}
@@ -216,6 +219,15 @@ function timeline(month, exceptId) {
     else bal -= i.amount;
   }
   return { balance: bal, delta };
+}
+// 어떤 기록 바로 앞까지의 잔액 (created가 없으면 그날 맨 끝)
+function balanceBefore(date, created = Infinity, exceptId) {
+  let bal = S.monthly;
+  for (const i of byTime(S.items.filter(i => i.id !== exceptId && i.date.startsWith(date.slice(0, 7))))) {
+    if (i.date > date || (i.date === date && (i.created || 0) >= created)) break;
+    bal = i.categoryId === ADJUST ? i.actual : bal - i.amount;
+  }
+  return bal;
 }
 function stats(month) {
   const spent = spentIn(month), balance = timeline(month).balance;
@@ -356,12 +368,14 @@ function itemSheet(item) {
   const it = item ? { ...item } : { date: selDay, amount: '', memo: '', categoryId: ETC };
   let mode = it.categoryId === ADJUST ? 'adjust' : 'spend';      // 지출 / 잔액조정
   let choice = it.categoryId === ADJUST ? ETC : it.categoryId;
-  // 이 기록을 빼고 계산한 그 달 잔액
   const segBtn = (grp, v, label, on) => `<button data-${grp}="${v}" class="${on ? 'on' : ''}">${label}</button>`;
   openSheet(isNew ? '기록' : '수정', `
     <div class="field seg mini" id="f-mode">${segBtn('mode', 'spend', '지출', mode === 'spend')}${segBtn('mode', 'adjust', '잔액조정', mode === 'adjust')}</div>
     <div class="field"><input class="inp big" id="f-amt" inputmode="numeric" autocomplete="off"
       value="${it.amount || it.categoryId === ADJUST ? (it.categoryId === ADJUST ? it.actual : Number(it.amount)).toLocaleString('ko-KR') : ''}"></div>
+    <div class="field diffrow" id="f-diffbox">
+      <div class="seg mini">${segBtn('sign', '-1', '− 차감', true)}${segBtn('sign', '1', '+ 증가', false)}</div>
+      <input class="inp" id="f-diff" inputmode="numeric" autocomplete="off" placeholder="증감 금액"></div>
     <div class="field" id="f-catbox"><label>카테고리</label>
       <div class="chips" id="f-cat">${S.categories.map(c => `<button class="chip" data-v="${c.id}">${esc(c.name)}</button>`).join('')}</div></div>
     <div class="field dmrow" id="f-dmbox">
@@ -369,19 +383,42 @@ function itemSheet(item) {
       <div class="mcol"><label>메모</label><input class="inp" id="f-memo" autocomplete="off" value="${esc(it.memo)}"></div></div>
     <div class="btnrow"><button class="btn" id="f-save">${isNew ? '기록하기' : '저장'}</button>${isNew ? '' : '<button class="btn red" id="f-del">삭제</button>'}</div>`, el => {
     const amt = $('#f-amt', el), memo = $('#f-memo', el), date = $('#f-date', el);
-    moneyInput(amt);
+    const diff = $('#f-diff', el), fmt = n => n.toLocaleString('ko-KR');
+    moneyInput(amt); moneyInput(diff);
+    // 잔액조정: 실제 잔액과 증감 금액 중 하나를 적으면 다른 칸을 계산. 저장은 항상 실제 잔액(actual)
+    let actual = it.categoryId === ADJUST ? it.actual : null, sign = -1, from = 'actual';
+    const other = { spend: '', adjust: '' };   // 지출/잔액조정을 오갈 때 각자 적던 금액
+    const sync = () => {
+      const base = balanceBefore(date.value || selDay, isNew ? undefined : it.created || 0, it.id);
+      if (from === 'diff') {
+        actual = diff.value ? base + sign * parseAmt(diff.value) : null;
+        amt.value = actual === null ? '' : fmt(actual);
+      } else {
+        diff.value = actual === null ? '' : fmt(Math.abs(actual - base));
+        if (actual !== null && actual !== base) sign = actual < base ? -1 : 1;
+      }
+    };
+    amt.addEventListener('input', () => { if (mode === 'adjust') { from = 'actual'; actual = amt.value ? parseAmt(amt.value) : null; sync(); paint(); } });
+    diff.addEventListener('input', () => { from = 'diff'; sync(); });
     const paint = () => {
+      el.querySelectorAll('[data-sign]').forEach(b => b.classList.toggle('on', +b.dataset.sign === sign));
+      $('#f-diffbox', el).hidden = mode !== 'adjust';
       el.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
       el.querySelectorAll('#f-cat button').forEach(b => b.classList.toggle('on', b.dataset.v === choice));
       for (const id of ['#f-catbox', '#f-dmbox']) $(id, el).hidden = mode === 'adjust';
       amt.placeholder = mode === 'adjust' ? '실제 잔액' : '금액';
     };
     el.addEventListener('click', e => {
-      const b = e.target.closest('[data-mode],#f-cat button'); if (!b) return;
-      if (b.dataset.mode) mode = b.dataset.mode;
+      const b = e.target.closest('[data-mode],[data-sign],#f-cat button'); if (!b) return;
+      if (b.dataset.mode) {
+        if (mode !== b.dataset.mode) { other[mode] = amt.value; mode = b.dataset.mode; amt.value = other[mode]; }
+        if (mode === 'adjust') sync();
+      }
+      else if (b.dataset.sign) { sign = +b.dataset.sign; if (diff.value) { from = 'diff'; sync(); } }
       else choice = b.dataset.v;
       paint();
     });
+    if (mode === 'adjust') sync();
     paint();
     if (isNew) setTimeout(() => amt.focus(), 50);
     $('#f-save', el).onclick = () => {
@@ -389,8 +426,8 @@ function itemSheet(item) {
       const d = date.value || selDay;
       let rec;
       if (mode === 'adjust') {
-        if (!amt.value.trim()) { toast('실제 잔액을 적어주세요'); amt.focus(); return; }
-        rec = { ...it, actual: v, amount: 0, memo: '', date: d, categoryId: ADJUST };
+        if (actual === null) { toast('실제 잔액이나 증감 금액을 적어주세요'); amt.focus(); return; }
+        rec = { ...it, actual, amount: 0, memo: '', date: d, categoryId: ADJUST };
       } else {
         if (!v) { toast('금액을 적어주세요'); amt.focus(); return; }
         rec = { ...it, amount: v, memo: memo.value.trim(), date: d, categoryId: choice || ETC };
