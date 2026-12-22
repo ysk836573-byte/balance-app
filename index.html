@@ -64,18 +64,26 @@ input,textarea{font:inherit;color:inherit}
 .tabs button{flex:1;height:52px;font-size:15px;font-weight:600;color:var(--sub)}
 .tabs button.on{color:var(--blue)}
 /* 통계 */
-.pie{display:block;width:100%;max-width:270px;margin:16px auto 10px}
+.pierow{display:flex;align-items:center;gap:18px;margin-top:16px}
+.pie{display:block;flex:none;width:46%;max-width:200px}
+.legend{flex:1;min-width:0}
+.legend button{display:flex;align-items:center;gap:8px;width:100%;padding:6px 0;text-align:left;font-size:14px}
+.legend .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.legend .off{opacity:.4}
 .pie [data-pick]{stroke:var(--card);stroke-width:2;stroke-linejoin:round;cursor:pointer}
 .pie .off{opacity:.3}
-.pie text{font-size:13px;font-weight:700;text-anchor:middle;pointer-events:none}
-.item.off{opacity:.4}
 .dot{width:12px;height:12px;border-radius:4px;flex:none}
-.pct{color:var(--sub);font-size:13px;width:42px;text-align:right;flex:none}
+.pct{color:var(--sub);font-size:13px;min-width:34px;text-align:right;flex:none}
 /* sheet */
-.dim{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:20}
-.box{height:var(--vh,100%);transform:translateY(var(--vt,0px));display:flex;align-items:center;justify-content:center;transition:height .2s;
-  padding:calc(10px + env(safe-area-inset-top)) 14px 10px}
-.sheet{background:#fff;width:100%;max-width:440px;border-radius:20px;padding:14px 16px 18px;max-height:100%;overflow:auto;overscroll-behavior:contain}
+.dim{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:20;padding-top:env(safe-area-inset-top)}
+.box{position:absolute;top:0;left:14px;right:14px;will-change:transform}
+.box.move{transition:transform .28s cubic-bezier(.22,.8,.3,1)}
+.dim.fresh{animation:fade .18s ease-out}
+.dim .sheet{animation:pop .2s cubic-bezier(.22,.8,.3,1)}
+@keyframes fade{from{opacity:0}}
+@keyframes pop{from{opacity:0;transform:scale(.96)}}
+@media (prefers-reduced-motion:reduce){.box.move{transition:none}.dim.fresh,.dim .sheet{animation:none}}
+.sheet{background:#fff;width:100%;max-width:440px;margin:0 auto;border-radius:20px;padding:14px 16px 18px;overflow:auto;overscroll-behavior:contain}
 body.lock{position:fixed;left:0;right:0;overflow:hidden}
 .sheet-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
 .sheet-h b{font-size:18px}
@@ -265,38 +273,43 @@ function render() {
 }
 
 function pieSvg(rows, total) {
-  const C = 120, R = 116, at = (f, r) => [C + r * Math.sin(f * 2 * Math.PI), C - r * Math.cos(f * 2 * Math.PI)].map(n => n.toFixed(2)).join(' ');
-  let from = 0, shapes = '', labels = '';
+  const C = 120, R = 116, at = f => [C + R * Math.sin(f * 2 * Math.PI), C - R * Math.cos(f * 2 * Math.PI)].map(n => n.toFixed(2)).join(' ');
+  let from = 0, shapes = '';
   for (const { c, sum } of rows) {
-    const f = sum / total, to = from + f, off = picked && picked !== c.id ? 'off' : '';
-    const attr = `data-pick="${c.id}" class="${off}" fill="${catColor(c)}"`;
+    const f = sum / total, to = from + f;
+    const attr = `data-pick="${c.id}" class="${picked && picked !== c.id ? 'off' : ''}" fill="${catColor(c)}"`;
     shapes += rows.length === 1 ? `<circle ${attr} cx="${C}" cy="${C}" r="${R}"/>`
-      : `<path ${attr} d="M${C} ${C}L${at(from, R)}A${R} ${R} 0 ${f > .5 ? 1 : 0} 1 ${at(to, R)}Z"/>`;
-    if (f >= .08) {   // 작은 조각은 아래 목록에서만 이름을 보여줌
-      const [x, y] = rows.length === 1 ? [C, C] : at((from + to) / 2, R * .66).split(' ');
-      const name = c.name.length > 5 ? c.name.slice(0, 4) + '…' : c.name;
-      labels += `<text class="${off}" x="${x}" y="${y}" fill="${c.color === 3 ? '#191f28' : '#fff'}">${esc(name)}<tspan x="${x}" dy="16">${pctText(f)}</tspan></text>`;
-    }
+      : `<path ${attr} d="M${C} ${C}L${at(from)}A${R} ${R} 0 ${f > .5 ? 1 : 0} 1 ${at(to)}Z"/>`;
     from = to;
   }
-  return `<svg class="pie" viewBox="0 0 240 240" role="img" aria-label="카테고리별 지출 비율">${shapes}${labels}</svg>`;
+  return `<svg class="pie" viewBox="0 0 240 240" role="img" aria-label="카테고리별 지출 비율">${shapes}</svg>`;
 }
 const pctText = f => f < .01 ? '&lt;1%' : Math.round(f * 100) + '%';
+const dayText = ds => `${+ds.slice(5, 7)}월 ${+ds.slice(8, 10)}일 (${'일월화수목금토'[new Date(ds + 'T00:00').getDay()]})`;
 
 function renderStats() {
   const month = ym(view), total = spentIn(month);
   const rows = S.categories.map(c => ({ c, sum: S.items.filter(i => i.categoryId === c.id && i.date.startsWith(month)).reduce((s, i) => s + i.amount, 0) }))
     .filter(r => r.sum > 0).sort((a, b) => b.sum - a.sum);
-  if (!rows.some(r => r.c.id === picked)) picked = null;
+  const pick = rows.find(r => r.c.id === picked);
+  if (!pick) picked = null;
+  const dot = c => `<span class="dot" style="background:${catColor(c)}"></span>`;
   $('#app').innerHTML = `${topBar()}
   <div class="card">
     <div class="bal-label">${view.getMonth() + 1}월 쓴 돈</div>
     <div class="bal">${won(total)}</div>
-    ${rows.length ? pieSvg(rows, total) + rows.map(({ c, sum }) => `<button class="item ${picked && picked !== c.id ? 'off' : ''}" data-pick="${c.id}">
-      <span class="dot" style="background:${catColor(c)}"></span><div class="main"><div class="t">${esc(c.name)}</div></div>
-      <span class="amt">${won(sum)}</span><span class="pct">${pctText(sum / total)}</span></button>`).join('')
+    ${rows.length ? `<div class="pierow">${pieSvg(rows, total)}<div class="legend">${rows.map(({ c, sum }) =>
+      `<button class="${pick && pick.c !== c ? 'off' : ''}" data-pick="${c.id}">${dot(c)}<span class="t">${esc(c.name)}</span><span class="pct">${pctText(sum / total)}</span></button>`).join('')}</div></div>`
       : '<div class="empty">기록 없음</div>'}
-  </div>`;
+  </div>
+  ${pick ? `<div class="card">
+    <div class="list-h"><b>${esc(pick.c.name)}</b><span class="small muted">${won(pick.sum)}</span></div>
+    ${byTime(S.items.filter(i => i.categoryId === picked && i.date.startsWith(month))).reverse().map(i => `<button class="item" data-edit="${i.id}">
+      <div class="main"><div class="t">${dayText(i.date)}</div>${i.memo ? `<div class="t small muted">${esc(i.memo)}</div>` : ''}</div>
+      <span class="amt">${won(i.amount)}</span></button>`).join('')}
+  </div>` : rows.length ? `<div class="card">${rows.map(({ c, sum }) => `<button class="item" data-pick="${c.id}">
+      ${dot(c)}<div class="main"><div class="t">${esc(c.name)}</div></div><span class="amt">${won(sum)}</span></button>`).join('')}
+  </div>` : ''}`;
 }
 
 function renderLog() {
@@ -342,14 +355,52 @@ function renderLog() {
 }
 
 /* ===== 시트 =====
-  자판을 뺀 보이는 화면(높이 --vh, 위치 --vt)의 가운데에 열림 */
-if (window.visualViewport) {
-  const fit = () => {
-    const st = document.documentElement.style;
-    st.setProperty('--vh', visualViewport.height + 'px'); st.setProperty('--vt', visualViewport.offsetTop + 'px');
-  };
-  visualViewport.addEventListener('resize', fit); visualViewport.addEventListener('scroll', fit); fit();
+  자판을 뺀 보이는 화면의 가운데에 열림. 위치는 transform 하나로만 옮겨서 매끄럽게 움직임.
+  자판이 다 올라온 뒤에 따라가면 두 번 움직이므로, 입력칸을 누르는 순간 자판 높이를 예상해 미리 옮겨 둠. */
+const vv = window.visualViewport || { height: innerHeight, offsetTop: 0, addEventListener() {} };
+const KB_KEY = 'spend-app-kb';   // 이 휴대폰의 자판 높이 {num, txt}
+let kbSize = {};
+try { kbSize = JSON.parse(localStorage.getItem(KB_KEY)) || {}; } catch (e) {}
+let boxY = 0, expect = 0, expectTimer, closedAt = -1e9;   // expect: 곧 올라올 자판의 예상 높이
+const kbType = inp => inp.inputMode === 'numeric' ? 'num' : 'txt';
+const fullH = () => $('#dim') ? $('#dim').clientHeight : innerHeight;
+const kbUp = () => vv.height < fullH() * .8;
+
+// keepTop: 창 내용 높이가 바뀐 경우. 화면 밖으로 나가지 않는 한 윗변을 그대로 둠
+function place(keepTop) {
+  document.documentElement.style.setProperty('--vt', vv.offsetTop + 'px');
+  const dim = $('#dim'); if (!dim) return;
+  const box = $('.box', dim), sheet = $('.sheet', dim), gap = 10;
+  const safe = parseFloat(getComputedStyle(dim).paddingTop) || 0;
+  const top = vv.offsetTop + safe + gap;
+  const bottom = (expect ? fullH() - expect : vv.offsetTop + vv.height) - gap;
+  sheet.style.maxHeight = bottom - top + 'px';
+  const h = sheet.offsetHeight;
+  boxY = Math.round(Math.max(top, keepTop ? Math.min(boxY, bottom - h) : (top + bottom - h) / 2));
+  box.style.transform = `translateY(${boxY}px)`;
 }
+function expectKeyboard(inp) {
+  if (!matchMedia('(pointer: coarse)').matches || (navigator.userActivation && !navigator.userActivation.isActive)) return;
+  const known = kbSize[kbType(inp)];
+  if (!known && kbUp()) return;
+  expect = known || Math.round(fullH() * .4);
+  clearTimeout(expectTimer);
+  expectTimer = setTimeout(() => { expect = 0; place(); }, 800);   // 자판이 안 올라오면 제자리로
+  place();
+}
+function focusInput(inp) { expectKeyboard(inp); inp.focus({ preventScroll: true }); }
+vv.addEventListener('resize', () => {
+  const inp = document.activeElement;
+  if (kbUp() && inp && inp.matches('#layer input:not([type=date])')) {
+    kbSize[kbType(inp)] = Math.round(fullH() - vv.height);
+    localStorage.setItem(KB_KEY, JSON.stringify(kbSize));
+    expect = 0; clearTimeout(expectTimer);
+  }
+  if (!expect) place();
+});
+vv.addEventListener('scroll', () => { if (!expect) place(); });
+const sheetSize = window.ResizeObserver && new ResizeObserver(() => place(true));
+
 // 창이 열려 있는 동안 뒤 화면을 그 자리에 고정
 let lockedY = 0;
 function lockPage(on) {
@@ -361,23 +412,39 @@ function lockPage(on) {
   if (!on) window.scrollTo(0, lockedY);
 }
 // 창 바깥을 끌거나, 창 안에서 더 스크롤할 곳이 없을 때는 끌기를 막음 (화면 떨림 방지)
-let touchY = 0;
-$('#layer').addEventListener('touchstart', e => { touchY = e.touches[0].clientY; }, { passive: true });
+let touchY = 0, dragged = false;
+$('#layer').addEventListener('touchstart', e => { touchY = e.touches[0].clientY; dragged = false; }, { passive: true });
+// 입력칸을 누르면 휴대폰이 화면을 밀어 올리기 전에 창을 먼저 옮기고 직접 포커스
+$('#layer').addEventListener('touchend', e => {
+  const inp = e.target.closest('input:not([type=date])');
+  if (!inp || dragged || inp === document.activeElement) return;
+  e.preventDefault(); focusInput(inp);
+  inp.setSelectionRange(inp.value.length, inp.value.length);
+});
+// 창 안의 버튼을 눌러도 자판이 내려가지 않게 (내려가면 창이 또 움직임)
+$('#layer').addEventListener('mousedown', e => { if (e.target.closest('.sheet button')) e.preventDefault(); });
 $('#layer').addEventListener('touchmove', e => {
   const sheet = e.target.closest('.sheet'), dy = e.touches[0].clientY - touchY;
   touchY = e.touches[0].clientY;
+  if (Math.abs(dy) > 3) dragged = true;
   const canScroll = sheet && (dy > 0 ? sheet.scrollTop > 0 : sheet.scrollTop + sheet.clientHeight < sheet.scrollHeight - 1);
   if (!canScroll && e.cancelable) e.preventDefault();
 }, { passive: false });
 
 function openSheet(title, body, onMount) {
   lockPage(true);
-  $('#layer').innerHTML = `<div class="dim" id="dim"><div class="box"><div class="sheet" role="dialog">
+  const fresh = !$('#dim') && performance.now() - closedAt > 50;   // 창에서 창으로 넘어갈 때는 배경을 다시 깜빡이지 않음
+  expect = 0; clearTimeout(expectTimer); if (sheetSize) sheetSize.disconnect();
+  $('#layer').innerHTML = `<div class="dim ${fresh ? 'fresh' : ''}" id="dim"><div class="box"><div class="sheet" role="dialog">
     <div class="sheet-h"><b>${title}</b><button class="x" data-close>✕</button></div>${body}</div></div></div>`;
   $('#dim').addEventListener('click', e => { if (!e.target.closest('.sheet') || e.target.closest('[data-close]')) closeSheet(); });
   onMount && onMount($('#dim'));
+  if (!expect) place();
+  $('.box').offsetHeight;   // 첫 위치는 움직임 없이 바로 잡고, 그다음부터 부드럽게
+  $('.box').classList.add('move');
+  if (sheetSize) sheetSize.observe($('.sheet'));
 }
-function closeSheet() { $('#layer').innerHTML = ''; lockPage(false); }
+function closeSheet() { $('#layer').innerHTML = ''; expect = 0; closedAt = performance.now(); lockPage(false); }
 function askConfirm(msg, okLabel, onOk) {
   openSheet('확인', `<p style="margin:0 0 16px;line-height:1.5">${msg}</p>
     <button class="btn red" id="cok">${okLabel}</button><button class="btn gray" data-close>취소</button>`,
@@ -442,7 +509,7 @@ function itemSheet(item) {
     });
     if (mode === 'adjust') sync();
     paint();
-    if (isNew) setTimeout(() => amt.focus(), 50);
+    if (isNew) focusInput(amt);
     $('#f-save', el).onclick = () => {
       const v = parseAmt(amt.value);
       const d = date.value || selDay;
@@ -470,7 +537,7 @@ function catSheet(cat) {
   openSheet(isNew ? '카테고리 만들기' : '카테고리 수정', `
     <div class="field"><label>카테고리</label><input class="inp" id="k-name" placeholder="예: 교통, 쇼핑" value="${esc(c.name)}"></div>
     <div class="btnrow"><button class="btn" id="k-save">저장</button>${isNew || c.id === ETC ? '' : '<button class="btn red" id="k-del">삭제</button>'}</div>`, el => {
-    if (isNew) setTimeout(() => $('#k-name', el).focus(), 50);
+    if (isNew) focusInput($('#k-name', el));
     $('#k-save', el).onclick = () => {
       c.name = $('#k-name', el).value.trim();
       if (!c.name) { toast('이름을 적어주세요'); return; }
