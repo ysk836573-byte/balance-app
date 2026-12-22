@@ -75,7 +75,8 @@ input,textarea{font:inherit;color:inherit}
 .dim{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:20}
 .box{height:var(--vh,100%);transform:translateY(var(--vt,0px));display:flex;align-items:center;justify-content:center;transition:height .2s;
   padding:calc(10px + env(safe-area-inset-top)) 14px 10px}
-.sheet{background:#fff;width:100%;max-width:440px;border-radius:20px;padding:14px 16px 18px;max-height:100%;overflow:auto}
+.sheet{background:#fff;width:100%;max-width:440px;border-radius:20px;padding:14px 16px 18px;max-height:100%;overflow:auto;overscroll-behavior:contain}
+body.lock{position:fixed;left:0;right:0;overflow:hidden}
 .sheet-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
 .sheet-h b{font-size:18px}
 .x{font-size:22px;color:var(--sub);padding:4px 8px}
@@ -349,13 +350,34 @@ if (window.visualViewport) {
   };
   visualViewport.addEventListener('resize', fit); visualViewport.addEventListener('scroll', fit); fit();
 }
+// 창이 열려 있는 동안 뒤 화면을 그 자리에 고정
+let lockedY = 0;
+function lockPage(on) {
+  const b = document.body;
+  if (on === b.classList.contains('lock')) return;
+  if (on) lockedY = window.scrollY;
+  b.classList.toggle('lock', on);
+  b.style.top = on ? -lockedY + 'px' : '';
+  if (!on) window.scrollTo(0, lockedY);
+}
+// 창 바깥을 끌거나, 창 안에서 더 스크롤할 곳이 없을 때는 끌기를 막음 (화면 떨림 방지)
+let touchY = 0;
+$('#layer').addEventListener('touchstart', e => { touchY = e.touches[0].clientY; }, { passive: true });
+$('#layer').addEventListener('touchmove', e => {
+  const sheet = e.target.closest('.sheet'), dy = e.touches[0].clientY - touchY;
+  touchY = e.touches[0].clientY;
+  const canScroll = sheet && (dy > 0 ? sheet.scrollTop > 0 : sheet.scrollTop + sheet.clientHeight < sheet.scrollHeight - 1);
+  if (!canScroll && e.cancelable) e.preventDefault();
+}, { passive: false });
+
 function openSheet(title, body, onMount) {
+  lockPage(true);
   $('#layer').innerHTML = `<div class="dim" id="dim"><div class="box"><div class="sheet" role="dialog">
     <div class="sheet-h"><b>${title}</b><button class="x" data-close>✕</button></div>${body}</div></div></div>`;
   $('#dim').addEventListener('click', e => { if (!e.target.closest('.sheet') || e.target.closest('[data-close]')) closeSheet(); });
   onMount && onMount($('#dim'));
 }
-function closeSheet() { $('#layer').innerHTML = ''; }
+function closeSheet() { $('#layer').innerHTML = ''; lockPage(false); }
 function askConfirm(msg, okLabel, onOk) {
   openSheet('확인', `<p style="margin:0 0 16px;line-height:1.5">${msg}</p>
     <button class="btn red" id="cok">${okLabel}</button><button class="btn gray" data-close>취소</button>`,
