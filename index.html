@@ -72,8 +72,10 @@ input,textarea{font:inherit;color:inherit}
 .dot{width:12px;height:12px;border-radius:4px;flex:none}
 .pct{color:var(--sub);font-size:13px;width:42px;text-align:right;flex:none}
 /* sheet */
-.dim{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:20;display:flex;align-items:flex-start;justify-content:center}
-.sheet{background:#fff;width:100%;max-width:520px;border-radius:0 0 20px 20px;padding:calc(14px + env(safe-area-inset-top)) 16px 18px;max-height:calc(var(--vh,100vh) - 12px);overflow:auto}
+.dim{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:20}
+.box{height:var(--vh,100%);transform:translateY(var(--vt,0px));display:flex;align-items:center;justify-content:center;transition:height .2s;
+  padding:calc(10px + env(safe-area-inset-top)) 14px 10px}
+.sheet{background:#fff;width:100%;max-width:440px;border-radius:20px;padding:14px 16px 18px;max-height:100%;overflow:auto}
 .sheet-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
 .sheet-h b{font-size:18px}
 .x{font-size:22px;color:var(--sub);padding:4px 8px}
@@ -104,7 +106,7 @@ input[type=date].inp{-webkit-appearance:none;appearance:none;display:block;flex:
 .btnrow{display:flex;gap:8px}
 .btnrow .btn{flex:1;margin-top:0}
 .sec{font-size:15px;font-weight:700;margin:22px 0 8px}
-.toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top));background:rgba(25,31,40,.92);color:#fff;
+.toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top) + var(--vt,0px));background:rgba(25,31,40,.92);color:#fff;
   padding:11px 16px;border-radius:12px;font-size:14px;z-index:30;max-width:90%;text-align:center}
 .ver{font-size:12px;color:var(--sub);margin-top:18px;text-align:left}
 </style>
@@ -327,15 +329,18 @@ function renderLog() {
 }
 
 /* ===== 시트 =====
-  자판에 가리지 않게 화면 위에서 열리고, 높이는 자판을 뺀 보이는 화면(--vh)을 넘지 않음 */
+  자판을 뺀 보이는 화면(높이 --vh, 위치 --vt)의 가운데에 열림 */
 if (window.visualViewport) {
-  const fit = () => document.documentElement.style.setProperty('--vh', visualViewport.height + 'px');
-  visualViewport.addEventListener('resize', fit); fit();
+  const fit = () => {
+    const st = document.documentElement.style;
+    st.setProperty('--vh', visualViewport.height + 'px'); st.setProperty('--vt', visualViewport.offsetTop + 'px');
+  };
+  visualViewport.addEventListener('resize', fit); visualViewport.addEventListener('scroll', fit); fit();
 }
 function openSheet(title, body, onMount) {
-  $('#layer').innerHTML = `<div class="dim" id="dim"><div class="sheet" role="dialog">
-    <div class="sheet-h"><b>${title}</b><button class="x" data-close>✕</button></div>${body}</div></div>`;
-  $('#dim').addEventListener('click', e => { if (e.target.id === 'dim' || e.target.closest('[data-close]')) closeSheet(); });
+  $('#layer').innerHTML = `<div class="dim" id="dim"><div class="box"><div class="sheet" role="dialog">
+    <div class="sheet-h"><b>${title}</b><button class="x" data-close>✕</button></div>${body}</div></div></div>`;
+  $('#dim').addEventListener('click', e => { if (!e.target.closest('.sheet') || e.target.closest('[data-close]')) closeSheet(); });
   onMount && onMount($('#dim'));
 }
 function closeSheet() { $('#layer').innerHTML = ''; }
