@@ -100,6 +100,10 @@ body.lock{position:fixed;left:0;right:0;overflow:hidden}
 input[type=date].inp{-webkit-appearance:none;appearance:none;display:block;flex:none;width:150px;min-height:40px;padding:8px 12px;font-size:15px;text-align:left}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips.mt{margin-top:8px}
+.grow{display:flex;gap:10px}
+.grow+.grow{margin-top:10px}
+.grow>span{flex:none;width:42px;padding-top:7px;font-size:13px;color:var(--sub)}
+.grow .chips{flex:1}
 .chip{padding:7px 12px;border-radius:999px;background:var(--bg);font-size:14px}
 .chip.on{background:var(--blue);color:#fff}
 .chip.add{background:#e8f3ff;color:var(--blue);font-weight:700}
@@ -159,14 +163,15 @@ const HISTORY = [
 const APP_VERSION = HISTORY[0].v;
 const KEY = 'spend-app-v2';
 const OLD_KEY = 'balance-app-v1';
-const ETC = 'etc';         // 기타: 삭제 불가, 항상 마지막
+const ETC = 'etc';         // 기타(생활비 묶음): 삭제 불가, 항상 마지막
+const OLD_ETC = 'etc-old'; // 묶음으로 나누기 전의 기타 기록. 잔액에서 빠지던 돈이라 식비 묶음에 둠
+const GROUPS = { food: '식비', life: '생활비' };   // food: 잔액에서 빠짐, life: 남은 생활비에서만 빠짐
 const ADJUST = 'adjust';   // 잔액조정: 적은 실제 잔액(actual)을 그 시점 잔액으로 고정. 쓴 돈에는 안 들어감
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 /* ===== 저장소 =====
   monthly: 한 달 생활비(매달 이 금액으로 잔액 리셋), daily: 하루 기준 금액
-  categories: 출금 카테고리 [{id,name,color}] (기타는 항상 마지막, color: 통계 색 번호)
-  living: 생활비 카테고리 id (이 카테고리의 지출은 잔액이 아니라 생활비에서만 빠짐)
+  categories: 출금 카테고리 [{id,name,group,color}] (group: GROUPS의 묶음, 기타는 항상 마지막, color: 통계 색 번호)
   items: 지출 [{id,date:'YYYY-MM-DD',amount,memo,categoryId,created}] */
 let S;
 function load() {
@@ -188,15 +193,7 @@ function load() {
   if (!S.daily) S.daily = 25000;
   if (!Array.isArray(S.categories) || !S.categories.length) S.categories = [{ id: 'food', name: '식비' }];
   // 잔액조정은 카테고리 목록에서 빼고(기록 화면 위쪽 전환으로 따로 입력), 기타는 항상 맨 마지막
-  S.categories = S.categories.filter(c => c.id !== ADJUST && c.id !== ETC).concat([{ id: ETC, name: (S.categories.find(c => c.id === ETC) || {}).name || '기타' }]);
-  // 생활비 카테고리: 이미 같은 이름이 있으면 그걸 쓰고, 없으면 만듦
-  const splitNow = !S.living;
-  if (!S.categories.some(c => c.id === S.living)) {
-    const has = S.categories.find(c => c.id !== ETC && norm(c.name) === '생활비');
-    if (!has) addCategory({ id: 'living', name: '생활비' });
-    S.living = has ? has.id : 'living';
-  }
-  S.categories.forEach(giveColor);
+  S.categories = S.categories.filter(c => c.id !== ADJUST && c.id !== ETC).concat([{ id: ETC, group: 'life', name: (S.categories.find(c => c.id === ETC) || {}).name || '기타' }]);
   // 한 번만: 2026년 12월 1~19일에 기록이 없는 날은 25,000원 기타 지출로 채움 (사용자 요청)
   if (!S.filled202612) {
     for (let d = 1; d <= 19; d++) {
@@ -214,16 +211,46 @@ function load() {
       bal = i.categoryId === ADJUST ? i.actual : bal - i.amount;
     }
   }
-  // 한 번만: 생활비를 떼기 전에 적은 실제 잔액(생활비 포함)에서 그때 남은 생활비를 뺌. 조정 차이(±)는 그대로 유지됨
-  if (splitNow) for (const month of new Set(S.items.map(i => i.date.slice(0, 7)))) {
-    let left = livingBudget(month);
-    for (const i of byTime(S.items.filter(i => i.date.startsWith(month)))) {
-      if (i.categoryId === ADJUST) i.actual -= left;
-      else if (isLiving(i)) left -= i.amount;
-    }
-  }
   for (const i of S.items) if (!i.categoryId || (i.categoryId !== ADJUST && !S.categories.some(c => c.id === i.categoryId))) i.categoryId = ETC;
+  if (!S.grouped) splitGroups();
+  S.categories.forEach(giveColor);
   save();
+}
+// 한 번만: 카테고리를 식비/생활비 두 묶음으로 나눔.
+// 이미 있는 기록이 어느 쪽에서 빠지든 '잔액 + 남은 생활비'는 전과 같게 유지함.
+function splitGroups() {
+  const named = name => S.categories.find(c => c.id !== ETC && norm(c.name) === norm(name));
+  // v1.2.0에서 만든 생활비 카테고리. 그 전 버전이면 실제 잔액(actual)에 생활비가 들어 있으므로 뺌
+  const living = S.living || (named('생활비') || {}).id, wasLiving = new Set(S.items.filter(i => i.categoryId === living));
+  const eachMonth = fn => { for (const month of new Set(S.items.map(i => i.date.slice(0, 7)))) fn(month, byTime(S.items.filter(i => i.date.startsWith(month)))); };
+  if (!S.living) eachMonth((month, list) => {
+    let left = livingBudget(month);
+    for (const i of list) if (i.categoryId === ADJUST) i.actual -= left; else if (wasLiving.has(i)) left -= i.amount;
+  });
+  const move = (from, to) => { for (const i of S.items) if (i.categoryId === from) i.categoryId = to; };
+  const drop = id => { S.categories = S.categories.filter(c => c.id !== id); };
+
+  if (S.items.some(i => i.categoryId === ETC)) { move(ETC, OLD_ETC); addCategory({ id: OLD_ETC, name: '이전 기타' }); }
+  if (living) { move(living, ETC); drop(living); }
+  // 식비 기록은 모두 배달로
+  const food = named('식비'), delivery = named('배달');
+  if (food && delivery) { move(food.id, delivery.id); drop(food.id); }
+  else if (food) food.name = '배달';
+
+  const wanted = { food: ['배달', '외식', '모임/회식'], life: ['생필품', '쇼핑'] }, first = [];
+  for (const group in wanted) for (const name of wanted[group]) {
+    const c = named(name) || { id: uid(), name };
+    c.group = group; first.push(c);
+  }
+  S.categories = first.concat(S.categories.filter(c => !first.includes(c)));
+  for (const c of S.categories) if (!c.group) c.group = 'food';   // 따로 만든 카테고리는 전처럼 잔액에서 빠지게
+  // 새로 생활비로 옮겨간 지출만큼 그 뒤의 실제 잔액을 늘림
+  eachMonth((month, list) => {
+    let moved = 0;
+    for (const i of list) if (i.categoryId === ADJUST) i.actual += moved; else if (isLiving(i) && !wasLiving.has(i)) moved += i.amount;
+  });
+  delete S.living;
+  S.grouped = true;
 }
 function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
 
@@ -239,6 +266,8 @@ const daysIn = (y, m) => new Date(y, m + 1, 0).getDate();   // m: 0~11
 const parseAmt = v => parseInt(String(v).replace(/[^0-9]/g, ''), 10) || 0;
 const norm = s => String(s || '').replace(/\s+/g, '').toLowerCase();
 const catName = id => id === ADJUST ? '잔액조정' : (S.categories.find(c => c.id === id) || {}).name || '';
+const tagName = id => { const c = S.categories.find(c => c.id === id); return c ? GROUPS[c.group] + ' · ' + c.name : catName(id); };
+const inGroup = g => S.categories.filter(c => c.group === g);
 const addCategory = c => { S.categories.splice(S.categories.length - 1, 0, c); giveColor(c); };   // 기타 앞에 넣기
 // 통계 색: 카테고리마다 한 번 정해지면 바뀌지 않음. 기타와 9번째부터는 회색
 const COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
@@ -254,12 +283,12 @@ function toast(msg) {
 }
 
 /* ===== 계산 =====
-  생활비 = 한 달 잔고(90만) − 하루 기준(2.5만) × 그 달 날수. 생활비 카테고리는 여기서만 빠짐
-  잔액 = 한 달 잔고 − 생활비 − 이번 달 쓴 돈(생활비 카테고리 제외) (매달 리셋)
-  오늘 쓸 돈 = 하루 기준 + 어제까지 덜 쓴 금액(더 썼으면 그만큼 빠짐) − 오늘 쓴 돈 (생활비 카테고리 제외) */
+  생활비 = 한 달 잔고(90만) − 하루 기준(2.5만) × 그 달 날수. 생활비 묶음의 지출은 여기서만 빠짐
+  잔액 = 한 달 잔고 − 생활비 − 이번 달 쓴 돈(생활비 묶음 제외) (매달 리셋)
+  오늘 쓸 돈 = 하루 기준 + 어제까지 덜 쓴 금액(더 썼으면 그만큼 빠짐) − 오늘 쓴 돈 (생활비 묶음 제외) */
 const livingBudget = month => { const [y, m] = month.split('-').map(Number); return Math.max(0, S.monthly - S.daily * daysIn(y, m - 1)); };
 const startBalance = month => S.monthly - livingBudget(month);
-const isLiving = i => i.categoryId === S.living;
+const isLiving = i => (S.categories.find(c => c.id === i.categoryId) || {}).group === 'life';
 const isSpend = i => i.categoryId !== ADJUST;              // 통계에 들어가는 모든 지출
 const isDaily = i => isSpend(i) && !isLiving(i);          // 잔액에서 빠지는 지출
 const byTime = list => list.slice().sort((a, b) => a.date.localeCompare(b.date) || (a.created || 0) - (b.created || 0));
@@ -351,9 +380,11 @@ function renderStats() {
     ${byTime(S.items.filter(i => i.categoryId === picked && i.date.startsWith(month))).reverse().map(i => `<button class="item" data-edit="${i.id}">
       <div class="main"><div class="t">${dayText(i.date)}</div>${i.memo ? `<div class="t small muted">${esc(i.memo)}</div>` : ''}</div>
       <span class="amt">${won(i.amount)}</span></button>`).join('')}
-  </div>` : rows.length ? `<div class="card">${rows.map(({ c, sum }) => `<button class="item" data-pick="${c.id}">
+  </div>` : Object.keys(GROUPS).map(g => [g, rows.filter(r => r.c.group === g)]).filter(([, list]) => list.length).map(([g, list]) => `<div class="card">
+    <div class="list-h"><b>${GROUPS[g]}</b><span class="small muted">${won(list.reduce((s, r) => s + r.sum, 0))}</span></div>
+    ${list.map(({ c, sum }) => `<button class="item" data-pick="${c.id}">
       ${dot(c)}<div class="main"><div class="t">${esc(c.name)}</div></div><span class="amt">${won(sum)}</span></button>`).join('')}
-  </div>` : ''}`;
+  </div>`).join('')}`;
 }
 
 function renderLog() {
@@ -393,7 +424,7 @@ function renderLog() {
     <div class="list-h"><b>${sm}월 ${sd}일 (${dow})</b><span class="small muted">${list.some(isDaily) ? won(list.filter(isDaily).reduce((s, i) => s + i.amount, 0)) : ''}</span></div>
     ${list.length ? list.map(i => `<button class="item" data-edit="${i.id}"><div class="main">
         <div class="t">${esc(i.memo) || `<span class="muted">${i.categoryId === ADJUST ? '잔액조정' : '메모 없음'}</span>`}</div>
-        <span class="tag">${esc(catName(i.categoryId))}</span></div>
+        <span class="tag">${esc(tagName(i.categoryId))}</span></div>
         <span class="amt">${i.categoryId === ADJUST ? (deltas[i.id] < 0 ? '잔액 −' : '잔액 +') + won(Math.abs(deltas[i.id] || 0)) : won(i.amount)}</span></button>`).join('')
       : `<div class="empty">기록 없음</div>`}
   </div>`;
@@ -497,11 +528,14 @@ function askConfirm(msg, okLabel, onOk) {
 }
 const moneyInput = inp => inp.addEventListener('input', () => { const v = parseAmt(inp.value); inp.value = v ? v.toLocaleString('ko-KR') : ''; });
 
+// 묶음(식비/생활비)마다 한 줄: 왼쪽에 묶음 이름, 오른쪽에 카테고리 블록
+const groupRows = chips => Object.keys(GROUPS).map(g => `<div class="grow"><span>${GROUPS[g]}</span><div class="chips">${chips(g)}</div></div>`).join('');
+
 function itemSheet(item) {
   const isNew = !item;
-  const it = item ? { ...item } : { date: selDay, amount: '', memo: '', categoryId: ETC };
+  const it = item ? { ...item } : { date: selDay, amount: '', memo: '', categoryId: inGroup('food')[0].id };
   let mode = it.categoryId === ADJUST ? 'adjust' : 'spend';      // 지출 / 잔액조정
-  let choice = it.categoryId === ADJUST ? ETC : it.categoryId;
+  let choice = it.categoryId === ADJUST ? inGroup('food')[0].id : it.categoryId;
   const segBtn = (grp, v, label, on) => `<button data-${grp}="${v}" class="${on ? 'on' : ''}">${label}</button>`;
   openSheet(isNew ? '기록' : '수정', `
     <div class="field seg mini" id="f-mode">${segBtn('mode', 'spend', '지출', mode === 'spend')}${segBtn('mode', 'adjust', '잔액조정', mode === 'adjust')}</div>
@@ -510,8 +544,8 @@ function itemSheet(item) {
     <div class="field diffrow" id="f-diffbox">
       <div class="seg mini">${segBtn('sign', '-1', '− 차감', true)}${segBtn('sign', '1', '+ 증가', false)}</div>
       <input class="inp" id="f-diff" inputmode="numeric" autocomplete="off" placeholder="증감 금액"></div>
-    <div class="field" id="f-catbox"><label>카테고리</label>
-      <div class="chips" id="f-cat">${S.categories.map(c => `<button class="chip" data-v="${c.id}">${esc(c.name)}</button>`).join('')}</div></div>
+    <div class="field" id="f-catbox"><div id="f-cat">${groupRows(g => inGroup(g).filter(c => c.id !== OLD_ETC || c.id === choice)
+      .map(c => `<button class="chip" data-v="${c.id}">${esc(c.name)}</button>`).join(''))}</div></div>
     <div class="field dmrow" id="f-dmbox">
       <div class="dcol"><label>날짜</label><input class="inp" type="date" id="f-date" value="${it.date}"></div>
       <div class="mcol"><label>메모</label><input class="inp" id="f-memo" autocomplete="off" value="${esc(it.memo)}"></div></div>
@@ -576,13 +610,20 @@ function itemSheet(item) {
   });
 }
 
-function catSheet(cat) {
+function catSheet(cat, group = 'food') {
   const isNew = !cat;
-  const c = cat ? { ...cat, keywords: [...(cat.keywords || [])] } : { name: '', keywords: [] };
+  const c = cat ? { ...cat, keywords: [...(cat.keywords || [])] } : { name: '', group, keywords: [] };
+  // 기타는 생활비에 고정. 식비 묶음에는 하나 이상 남아 있어야 함(새 기록의 기본값)
+  const fixed = c.id === ETC || (!isNew && c.group === 'food' && inGroup('food').length === 1);
   openSheet(isNew ? '카테고리 만들기' : '카테고리 수정', `
-    <div class="field"><label>카테고리</label><input class="inp" id="k-name" placeholder="예: 교통, 쇼핑" value="${esc(c.name)}"></div>
-    <div class="btnrow"><button class="btn" id="k-save">저장</button>${isNew || c.id === ETC || c.id === S.living ? '' : '<button class="btn red" id="k-del">삭제</button>'}</div>`, el => {
+    <div class="field"><label>카테고리</label><input class="inp" id="k-name" placeholder="예: 교통, 간식" value="${esc(c.name)}"></div>
+    ${fixed ? '' : `<div class="field seg mini" id="k-group">${Object.keys(GROUPS).map(g => `<button data-g="${g}" class="${g === c.group ? 'on' : ''}">${GROUPS[g]}</button>`).join('')}</div>`}
+    <div class="btnrow"><button class="btn" id="k-save">저장</button>${isNew || fixed ? '' : '<button class="btn red" id="k-del">삭제</button>'}</div>`, el => {
     if (isNew) focusInput($('#k-name', el));
+    el.querySelectorAll('[data-g]').forEach(b => b.onclick = () => {
+      c.group = b.dataset.g;
+      el.querySelectorAll('[data-g]').forEach(x => x.classList.toggle('on', x === b));
+    });
     $('#k-save', el).onclick = () => {
       c.name = $('#k-name', el).value.trim();
       if (!c.name) { toast('이름을 적어주세요'); return; }
@@ -590,9 +631,11 @@ function catSheet(cat) {
       save(); render(); settingsSheet();
     };
     const del = $('#k-del', el);
-    if (del) del.onclick = () => askConfirm(`'${esc(c.name)}' 카테고리를 삭제할까요? 이 카테고리의 지출은 기타로 바뀌어요.`, '삭제', () => {
+    // 지운 카테고리의 지출은 같은 묶음 안에서 옮겨서 잔액이 바뀌지 않게
+    const to = cat && !fixed && (cat.group === 'life' ? S.categories.find(x => x.id === ETC) : inGroup('food').find(x => x.id !== c.id));
+    if (del) del.onclick = () => askConfirm(`'${esc(cat.name)}' 카테고리를 삭제할까요? 이 카테고리의 지출은 ${esc(to.name)}(으)로 바뀌어요.`, '삭제', () => {
       S.categories = S.categories.filter(x => x.id !== c.id);
-      for (const i of S.items) if (i.categoryId === c.id) i.categoryId = ETC;
+      for (const i of S.items) if (i.categoryId === c.id) i.categoryId = to.id;
       save(); render(); settingsSheet();
     });
   });
@@ -604,7 +647,8 @@ function settingsSheet() {
     <div class="field"><label>하루 사용 금액</label><input class="inp" id="s-daily" inputmode="numeric" value="${S.daily.toLocaleString('ko-KR')}"></div>
     <button class="btn" id="s-save">저장</button>
     <div class="sec">출금 카테고리</div>
-    <div class="chips">${S.categories.map(c => `<button class="chip" data-cat="${c.id}">${esc(c.name)}</button>`).join('')}<button class="chip add" id="s-addcat" aria-label="카테고리 만들기">+</button></div>
+    ${groupRows(g => inGroup(g).map(c => `<button class="chip" data-cat="${c.id}">${esc(c.name)}</button>`).join('')
+      + `<button class="chip add" data-addcat="${g}" aria-label="${GROUPS[g]} 카테고리 만들기">+</button>`)}
     <button class="ver" id="s-ver">${APP_VERSION}</button>`, el => {
     const mo = $('#s-monthly', el), da = $('#s-daily', el);
     moneyInput(mo); moneyInput(da);
@@ -613,7 +657,7 @@ function settingsSheet() {
       S.monthly = parseAmt(mo.value); S.daily = parseAmt(da.value); save(); closeSheet(); render();
     };
     el.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => catSheet(S.categories.find(c => c.id === b.dataset.cat)));
-    $('#s-addcat', el).onclick = () => catSheet();
+    el.querySelectorAll('[data-addcat]').forEach(b => b.onclick = () => catSheet(null, b.dataset.addcat));
     $('#s-ver', el).onclick = historySheet;
   });
 }
