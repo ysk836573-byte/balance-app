@@ -311,8 +311,9 @@ function toast(msg) {
 
 /* ===== 계산 =====
   잔액 = 한 달 잔고(90만) − 이번 달 쓴 돈 전부 (매달 리셋)
-  생활비 = 한 달 잔고 − 하루 기준(2.5만) × 그 달 날수. 생활비 묶음의 지출만 빠짐
-  남은 식비 = 잔액 − 남은 생활비 (잔액조정은 식비 쪽에 반영됨)
+  생활비 시작 금액 = 한 달 잔고 − 하루 기준(2.5만) × 그 달 날수
+  남은 식비 = 하루 기준 × 그 달 날수 − 식비 묶음 지출
+  남은 생활비 = 잔액 − 남은 식비 (잔액조정은 생활비 쪽에 반영됨)
   오늘 쓸 돈 = 하루 기준 + 어제까지 덜 쓴 금액(더 썼으면 그만큼 빠짐) − 오늘 쓴 돈 (생활비 묶음 제외) */
 const livingBudget = month => { const [y, m] = month.split('-').map(Number); return Math.max(0, S.monthly - S.daily * daysIn(y, m - 1)); };
 const isLiving = i => (S.categories.find(c => c.id === i.categoryId) || {}).group === 'life';
@@ -341,7 +342,7 @@ function balanceBefore(date, created = Infinity, exceptId) {
 }
 function stats(month) {
   const balance = timeline(month).balance, budget = livingBudget(month);
-  const living = budget - spentIn(month, isLiving), food = balance - living;
+  const food = S.monthly - budget - spentIn(month), living = balance - food;
   const base = { balance, living, livingDiff: living - budget, food, foodDiff: food - (S.monthly - budget) };
   const now = new Date();
   if (month !== ym(now)) return { ...base, current: false };
