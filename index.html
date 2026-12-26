@@ -164,7 +164,7 @@ const APP_VERSION = HISTORY[0].v;
 const KEY = 'spend-app-v2';
 const OLD_KEY = 'balance-app-v1';
 const ETC = 'etc';         // 기타(생활비 묶음): 삭제 불가, 항상 마지막
-const OLD_ETC = 'etc-old'; // 묶음으로 나누기 전의 기타 기록. 잔액에서 빠지던 돈이라 식비 묶음에 둠
+const OLD_ETC = 'etc-old'; // 묶음으로 나누기 전의 기타 기록. 열 때 배달로 합쳐짐 (사용자 요청)
 const GROUPS = { food: '식비', life: '생활비' };   // food: 잔액에서 빠짐, life: 남은 생활비에서만 빠짐
 const ADJUST = 'adjust';   // 잔액조정: 적은 실제 잔액(actual)을 그 시점 잔액으로 고정. 쓴 돈에는 안 들어감
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -213,6 +213,14 @@ function load() {
   }
   for (const i of S.items) if (!i.categoryId || (i.categoryId !== ADJUST && !S.categories.some(c => c.id === i.categoryId))) i.categoryId = ETC;
   if (!S.grouped) splitGroups();
+  const oldEtc = S.categories.find(c => c.id === OLD_ETC);
+  if (oldEtc) {
+    const food = inGroup('food').filter(c => c !== oldEtc), to = food.find(c => c.name === '배달') || food[0];
+    if (to) {
+      for (const i of S.items) if (i.categoryId === OLD_ETC) i.categoryId = to.id;
+      S.categories = S.categories.filter(c => c !== oldEtc);
+    } else oldEtc.name = '배달';
+  }
   S.categories.forEach(giveColor);
   save();
 }
@@ -544,7 +552,7 @@ function itemSheet(item) {
     <div class="field diffrow" id="f-diffbox">
       <div class="seg mini">${segBtn('sign', '-1', '− 차감', true)}${segBtn('sign', '1', '+ 증가', false)}</div>
       <input class="inp" id="f-diff" inputmode="numeric" autocomplete="off" placeholder="증감 금액"></div>
-    <div class="field" id="f-catbox"><div id="f-cat">${groupRows(g => inGroup(g).filter(c => c.id !== OLD_ETC || c.id === choice)
+    <div class="field" id="f-catbox"><div id="f-cat">${groupRows(g => inGroup(g)
       .map(c => `<button class="chip" data-v="${c.id}">${esc(c.name)}</button>`).join(''))}</div></div>
     <div class="field dmrow" id="f-dmbox">
       <div class="dcol"><label>날짜</label><input class="inp" type="date" id="f-date" value="${it.date}"></div>
