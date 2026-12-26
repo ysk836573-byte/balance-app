@@ -140,7 +140,7 @@ input[type=date].inp{-webkit-appearance:none;appearance:none;display:block;flex:
 // 버전별 바뀐 점 (최신이 맨 위). 맨 위 버전이 지금 앱 버전
 const HISTORY = [
   { v: 'v1.2.0', date: '2026-12-26', notes: [
-    '잔액 밑에 총 식비와 총 생활비 표시',
+    '잔액 밑에 남은 식비와 남은 생활비 표시',
     '카테고리를 식비와 생활비 두 묶음으로 나눔',
     '버전을 누르면 버전별 바뀐 점 보기'] },
   { v: 'v1.1.1', date: '2026-12-22', notes: [
@@ -434,7 +434,7 @@ function renderLog() {
     <div class="bal-label">잔액</div>
     <div class="bal ${st.balance < 0 ? 'neg' : ''}">${won(st.balance)}</div>
     <div class="small muted" style="margin-top:2px">${won(st.balance - S.monthly)}</div>
-    <div class="grid2">${[['총 식비', st.food, st.foodDiff], ['총 생활비', st.living, st.livingDiff]].map(([label, left, diff]) => `
+    <div class="grid2">${[['남은 식비', st.food, st.foodDiff], ['남은 생활비', st.living, st.livingDiff]].map(([label, left, diff]) => `
       <div><span>${label}</span><b class="${left < 0 ? 'neg' : ''}">${won(left)}</b><div class="small muted">${won(diff)}</div></div>`).join('')}
     </div>
     ${st.current ? `<div class="grid2">
