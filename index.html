@@ -29,7 +29,8 @@ input,textarea{font:inherit;color:inherit}
 .navbtn:active{background:#e9ebee}
 .gear{font-size:20px;width:40px;height:40px}
 .bal-label{font-size:13px;color:var(--sub)}
-.bal{font-size:28px;font-weight:700;margin-top:2px}
+.bal{font-size:clamp(20px,7.2vw,28px);font-weight:700;margin-top:2px;white-space:nowrap}
+.pots{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
 .grid2 span{font-size:13px;color:var(--sub)}
 .grid2 b{display:block;font-size:19px;margin-top:2px}
@@ -120,7 +121,9 @@ input[type=date].inp{-webkit-appearance:none;appearance:none;display:block;flex:
 .sec{font-size:15px;font-weight:700;margin:22px 0 8px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top) + var(--vt,0px));background:rgba(25,31,40,.92);color:#fff;
   padding:11px 16px;border-radius:12px;font-size:14px;z-index:30;max-width:90%;text-align:center}
-.ver{font-size:12px;color:var(--sub);margin-top:18px;text-align:left}
+.ver{display:inline-block;font-size:12px;color:var(--sub);margin-top:14px;padding:5px 10px;border:1px solid var(--line);border-radius:8px}
+.hist{word-break:keep-all;border-top:1px solid var(--line);padding:12px 0}
+.hist ul{margin:6px 0 0;padding-left:18px;font-size:14px;line-height:1.55}
 </style>
 </head>
 <body>
@@ -131,7 +134,29 @@ input[type=date].inp{-webkit-appearance:none;appearance:none;display:block;flex:
 
 <script>
 'use strict';
-const APP_VERSION = 'v1.1.1';
+// 버전별 바뀐 점 (최신이 맨 위). 맨 위 버전이 지금 앱 버전
+const HISTORY = [
+  { v: 'v1.2.0', date: '2026-12-26', notes: [
+    '생활비를 잔액에서 따로 떼어 계산하고, 잔액 오른쪽에 남은 생활비 표시',
+    '생활비 카테고리 추가 (생활비에서만 빠짐)',
+    '버전을 누르면 버전별 바뀐 점 보기'] },
+  { v: 'v1.1.1', date: '2026-12-22', notes: [
+    '기록·수정·설정 창을 화면 가운데에 띄우고 움직임을 매끄럽게',
+    '창이 열려 있을 때 뒤 화면이 같이 움직이던 문제 해결',
+    '잔액조정에 차감/증가 금액 칸 추가',
+    '통계 그래프 옆에 색 설명, 누르면 날짜별 내역 보기'] },
+  { v: 'v1.1.0', date: '2026-12-22', notes: [
+    '카테고리별 쓴 돈과 파이그래프를 보는 통계 탭 추가',
+    '설정의 카테고리를 작은 둥근 블록으로 나열',
+    '창이 자판에 가리지 않게 화면 위쪽에서 열기'] },
+  { v: 'v1.0.0', date: '2026-12-20', notes: [
+    '캘린더에서 날짜별 지출 기록',
+    '매달 새로 시작하는 잔액과 오늘 쓴 돈, 오늘 쓸 돈 표시',
+    '출금 카테고리 관리',
+    '실제 잔액에 맞추는 잔액조정',
+    '한 달 잔고와 하루 사용 금액 설정'] },
+];
+const APP_VERSION = HISTORY[0].v;
 const KEY = 'spend-app-v2';
 const OLD_KEY = 'balance-app-v1';
 const ETC = 'etc';         // 기타: 삭제 불가, 항상 마지막
@@ -141,6 +166,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 /* ===== 저장소 =====
   monthly: 한 달 생활비(매달 이 금액으로 잔액 리셋), daily: 하루 기준 금액
   categories: 출금 카테고리 [{id,name,color}] (기타는 항상 마지막, color: 통계 색 번호)
+  living: 생활비 카테고리 id (이 카테고리의 지출은 잔액이 아니라 생활비에서만 빠짐)
   items: 지출 [{id,date:'YYYY-MM-DD',amount,memo,categoryId,created}] */
 let S;
 function load() {
@@ -163,6 +189,13 @@ function load() {
   if (!Array.isArray(S.categories) || !S.categories.length) S.categories = [{ id: 'food', name: '식비' }];
   // 잔액조정은 카테고리 목록에서 빼고(기록 화면 위쪽 전환으로 따로 입력), 기타는 항상 맨 마지막
   S.categories = S.categories.filter(c => c.id !== ADJUST && c.id !== ETC).concat([{ id: ETC, name: (S.categories.find(c => c.id === ETC) || {}).name || '기타' }]);
+  // 생활비 카테고리: 이미 같은 이름이 있으면 그걸 쓰고, 없으면 만듦
+  const splitNow = !S.living;
+  if (!S.categories.some(c => c.id === S.living)) {
+    const has = S.categories.find(c => c.id !== ETC && norm(c.name) === '생활비');
+    if (!has) addCategory({ id: 'living', name: '생활비' });
+    S.living = has ? has.id : 'living';
+  }
   S.categories.forEach(giveColor);
   // 한 번만: 2026년 12월 1~19일에 기록이 없는 날은 25,000원 기타 지출로 채움 (사용자 요청)
   if (!S.filled202612) {
@@ -179,6 +212,14 @@ function load() {
     for (const i of byTime(S.items.filter(i => i.date.startsWith(month)))) {
       if (i.categoryId === ADJUST && i.actual === undefined) i.actual = bal - i.amount;
       bal = i.categoryId === ADJUST ? i.actual : bal - i.amount;
+    }
+  }
+  // 한 번만: 생활비를 떼기 전에 적은 실제 잔액(생활비 포함)에서 그때 남은 생활비를 뺌. 조정 차이(±)는 그대로 유지됨
+  if (splitNow) for (const month of new Set(S.items.map(i => i.date.slice(0, 7)))) {
+    let left = livingBudget(month);
+    for (const i of byTime(S.items.filter(i => i.date.startsWith(month)))) {
+      if (i.categoryId === ADJUST) i.actual -= left;
+      else if (isLiving(i)) left -= i.amount;
     }
   }
   for (const i of S.items) if (!i.categoryId || (i.categoryId !== ADJUST && !S.categories.some(c => c.id === i.categoryId))) i.categoryId = ETC;
@@ -213,44 +254,47 @@ function toast(msg) {
 }
 
 /* ===== 계산 =====
-  잔액 = 한 달 생활비(90만) − 이번 달 쓴 돈 (매달 리셋)
-  사용 가능 금액 = 잔액 ÷ 남은 날수(오늘 포함)
-  사용 기대 금액 = 하루 기준(2.5만) + 어제까지 덜 쓴 금액(더 썼으면 그만큼 빠짐) − 오늘 쓴 돈 */
-const isSpend = i => i.categoryId !== ADJUST;
+  생활비 = 한 달 잔고(90만) − 하루 기준(2.5만) × 그 달 날수. 생활비 카테고리는 여기서만 빠짐
+  잔액 = 한 달 잔고 − 생활비 − 이번 달 쓴 돈(생활비 카테고리 제외) (매달 리셋)
+  오늘 쓸 돈 = 하루 기준 + 어제까지 덜 쓴 금액(더 썼으면 그만큼 빠짐) − 오늘 쓴 돈 (생활비 카테고리 제외) */
+const livingBudget = month => { const [y, m] = month.split('-').map(Number); return Math.max(0, S.monthly - S.daily * daysIn(y, m - 1)); };
+const startBalance = month => S.monthly - livingBudget(month);
+const isLiving = i => i.categoryId === S.living;
+const isSpend = i => i.categoryId !== ADJUST;              // 통계에 들어가는 모든 지출
+const isDaily = i => isSpend(i) && !isLiving(i);          // 잔액에서 빠지는 지출
 const byTime = list => list.slice().sort((a, b) => a.date.localeCompare(b.date) || (a.created || 0) - (b.created || 0));
-const spentIn = prefix => S.items.filter(i => isSpend(i) && i.date.startsWith(prefix)).reduce((s, i) => s + i.amount, 0);
+const spentIn = (prefix, kind = isDaily) => S.items.filter(i => kind(i) && i.date.startsWith(prefix)).reduce((s, i) => s + i.amount, 0);
 // 그 달 기록을 시간순(날짜, 기록한 순서)으로 따라가며 잔액 계산. 잔액조정을 만나면 그 실제 잔액으로 맞춤.
 // 잔액조정 앞의 기록이 바뀌어도 조정 뒤 잔액은 그대로이고, 조정 차이(±)만 바뀜.
 function timeline(month, exceptId) {
-  let bal = S.monthly; const delta = {};
+  let bal = startBalance(month); const delta = {};
   for (const i of byTime(S.items.filter(i => i.id !== exceptId && i.date.startsWith(month)))) {
     if (i.categoryId === ADJUST) { delta[i.id] = i.actual - bal; bal = i.actual; }
-    else bal -= i.amount;
+    else if (!isLiving(i)) bal -= i.amount;
   }
   return { balance: bal, delta };
 }
 // 어떤 기록 바로 앞까지의 잔액 (created가 없으면 그날 맨 끝)
 function balanceBefore(date, created = Infinity, exceptId) {
-  let bal = S.monthly;
+  let bal = startBalance(date.slice(0, 7));
   for (const i of byTime(S.items.filter(i => i.id !== exceptId && i.date.startsWith(date.slice(0, 7))))) {
     if (i.date > date || (i.date === date && (i.created || 0) >= created)) break;
-    bal = i.categoryId === ADJUST ? i.actual : bal - i.amount;
+    if (i.categoryId === ADJUST) bal = i.actual; else if (!isLiving(i)) bal -= i.amount;
   }
   return bal;
 }
 function stats(month) {
-  const spent = spentIn(month), balance = timeline(month).balance;
+  const balance = timeline(month).balance, budget = livingBudget(month);
+  const base = { balance, diff: balance - startBalance(month), living: budget - spentIn(month, isLiving), budget };
   const now = new Date();
-  if (month !== ym(now)) return { spent, balance, current: false };
+  if (month !== ym(now)) return { ...base, current: false };
   const today = todayStr(), d = now.getDate();
-  const daysLeft = daysIn(now.getFullYear(), now.getMonth()) - d + 1;
-  const spentBefore = S.items.filter(i => isSpend(i) && i.date.startsWith(month) && i.date < today).reduce((s, i) => s + i.amount, 0);
+  const spentBefore = S.items.filter(i => isDaily(i) && i.date.startsWith(month) && i.date < today).reduce((s, i) => s + i.amount, 0);
   // 덜 쓴 금액은 처음 기록한 날부터만 계산 (앱을 쓰기 전 날짜는 넣지 않음)
-  const first = S.items.filter(isSpend).map(i => i.date).sort()[0] || today;
+  const first = S.items.filter(isDaily).map(i => i.date).sort()[0] || today;
   const fromDay = first.startsWith(month) ? Math.min(+first.slice(8, 10), d) : (first < month ? 1 : d);
   const saved = S.daily * (d - fromDay) - spentBefore;
-  return { spent, balance, current: true, daysLeft, available: Math.floor(balance / daysLeft),
-    saved, expected: S.daily + saved - spentIn(today), spentToday: spentIn(today) };
+  return { ...base, current: true, expected: S.daily + saved - spentIn(today), spentToday: spentIn(today) };
 }
 
 /* ===== 화면 ===== */
@@ -288,7 +332,7 @@ const pctText = f => f < .01 ? '&lt;1%' : Math.round(f * 100) + '%';
 const dayText = ds => `${+ds.slice(5, 7)}월 ${+ds.slice(8, 10)}일 (${'일월화수목금토'[new Date(ds + 'T00:00').getDay()]})`;
 
 function renderStats() {
-  const month = ym(view), total = spentIn(month);
+  const month = ym(view), total = spentIn(month, isSpend);
   const rows = S.categories.map(c => ({ c, sum: S.items.filter(i => i.categoryId === c.id && i.date.startsWith(month)).reduce((s, i) => s + i.amount, 0) }))
     .filter(r => r.sum > 0).sort((a, b) => b.sum - a.sum);
   const pick = rows.find(r => r.c.id === picked);
@@ -317,7 +361,7 @@ function renderLog() {
   const y = view.getFullYear(), m = view.getMonth();
   const first = new Date(y, m, 1).getDay(), dim = daysIn(y, m);
   const byDay = {};
-  for (const i of S.items) if (isSpend(i) && i.date.startsWith(month)) byDay[i.date] = (byDay[i.date] || 0) + i.amount;
+  for (const i of S.items) if (isDaily(i) && i.date.startsWith(month)) byDay[i.date] = (byDay[i.date] || 0) + i.amount;
   let cells = '';
   for (let i = 0; i < first; i++) cells += '<div></div>';
   for (let d = 1; d <= dim; d++) {
@@ -332,9 +376,10 @@ function renderLog() {
 
   $('#app').innerHTML = `${topBar()}
   <div class="card">
-    <div class="bal-label">잔액</div>
-    <div class="bal ${st.balance < 0 ? 'neg' : ''}">${won(st.balance)}</div>
-    <div class="small muted" style="margin-top:2px">${won(st.balance - S.monthly)}</div>
+    <div class="pots">${[['잔액', st.balance, st.diff], ['남은 생활비', st.living, st.living - st.budget]].map(([label, left, diff]) => `<div>
+      <div class="bal-label">${label}</div>
+      <div class="bal ${left < 0 ? 'neg' : ''}">${won(left)}</div>
+      <div class="small muted" style="margin-top:2px">${won(diff)}</div></div>`).join('')}</div>
     ${st.current ? `<div class="grid2">
       <div><span>오늘 쓴 돈</span><b>${won(st.spentToday)}</b></div>
       <div><span>오늘 쓸 돈</span><b class="${st.expected < 0 ? 'neg' : ''}">${won(st.expected)}</b></div>
@@ -345,7 +390,7 @@ function renderLog() {
     <div class="cal">${cells}</div>
   </div>
   <div class="card">
-    <div class="list-h"><b>${sm}월 ${sd}일 (${dow})</b><span class="small muted">${list.some(isSpend) ? won(list.filter(isSpend).reduce((s, i) => s + i.amount, 0)) : ''}</span></div>
+    <div class="list-h"><b>${sm}월 ${sd}일 (${dow})</b><span class="small muted">${list.some(isDaily) ? won(list.filter(isDaily).reduce((s, i) => s + i.amount, 0)) : ''}</span></div>
     ${list.length ? list.map(i => `<button class="item" data-edit="${i.id}"><div class="main">
         <div class="t">${esc(i.memo) || `<span class="muted">${i.categoryId === ADJUST ? '잔액조정' : '메모 없음'}</span>`}</div>
         <span class="tag">${esc(catName(i.categoryId))}</span></div>
@@ -536,7 +581,7 @@ function catSheet(cat) {
   const c = cat ? { ...cat, keywords: [...(cat.keywords || [])] } : { name: '', keywords: [] };
   openSheet(isNew ? '카테고리 만들기' : '카테고리 수정', `
     <div class="field"><label>카테고리</label><input class="inp" id="k-name" placeholder="예: 교통, 쇼핑" value="${esc(c.name)}"></div>
-    <div class="btnrow"><button class="btn" id="k-save">저장</button>${isNew || c.id === ETC ? '' : '<button class="btn red" id="k-del">삭제</button>'}</div>`, el => {
+    <div class="btnrow"><button class="btn" id="k-save">저장</button>${isNew || c.id === ETC || c.id === S.living ? '' : '<button class="btn red" id="k-del">삭제</button>'}</div>`, el => {
     if (isNew) focusInput($('#k-name', el));
     $('#k-save', el).onclick = () => {
       c.name = $('#k-name', el).value.trim();
@@ -560,7 +605,7 @@ function settingsSheet() {
     <button class="btn" id="s-save">저장</button>
     <div class="sec">출금 카테고리</div>
     <div class="chips">${S.categories.map(c => `<button class="chip" data-cat="${c.id}">${esc(c.name)}</button>`).join('')}<button class="chip add" id="s-addcat" aria-label="카테고리 만들기">+</button></div>
-    <div class="ver">${APP_VERSION}</div>`, el => {
+    <button class="ver" id="s-ver">${APP_VERSION}</button>`, el => {
     const mo = $('#s-monthly', el), da = $('#s-daily', el);
     moneyInput(mo); moneyInput(da);
     $('#s-save', el).onclick = () => {
@@ -569,7 +614,13 @@ function settingsSheet() {
     };
     el.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => catSheet(S.categories.find(c => c.id === b.dataset.cat)));
     $('#s-addcat', el).onclick = () => catSheet();
+    $('#s-ver', el).onclick = historySheet;
   });
+}
+
+function historySheet() {
+  openSheet('버전별 바뀐 점', HISTORY.map(h => `<div class="hist"><b>${h.v}</b> <span class="small muted">${h.date.replace(/-/g, '.')}</span>
+    <ul>${h.notes.map(n => `<li>${n}</li>`).join('')}</ul></div>`).join(''));
 }
 
 /* ===== 이벤트 ===== */
