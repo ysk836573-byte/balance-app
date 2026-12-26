@@ -271,6 +271,7 @@ function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const won = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n)).toLocaleString('ko-KR') + '원';
+const signed = n => (n > 0 ? '+' : '') + won(n);   // 늘었으면 +, 줄었으면 -
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const ym = d => d.getFullYear() + '-' + pad(d.getMonth() + 1);
@@ -424,9 +425,9 @@ function renderLog() {
   <div class="card">
     <div class="bal-label">잔액</div>
     <div class="bal ${st.balance < 0 ? 'neg' : ''}">${won(st.balance)}</div>
-    <div class="small muted" style="margin-top:2px">${won(st.balance - S.monthly)}</div>
+    <div class="small muted" style="margin-top:2px">${signed(st.balance - S.monthly)}</div>
     <div class="grid2">${[['남은 식비', st.food, st.foodDiff], ['남은 생활비', st.living, st.livingDiff]].map(([label, left, diff]) => `
-      <div><span>${label}</span><b class="${left < 0 ? 'neg' : ''}">${won(left)}</b><div class="small muted">${won(diff)}</div></div>`).join('')}
+      <div><span>${label}</span><b class="${left < 0 ? 'neg' : ''}">${won(left)}</b><div class="small muted">${signed(diff)}</div></div>`).join('')}
     </div>
     ${st.current ? `<div class="grid2">
       <div><span>오늘 쓴 돈</span><b>${won(st.spentToday)}</b></div>
