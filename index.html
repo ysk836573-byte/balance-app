@@ -298,10 +298,8 @@ function toast(msg) {
 /* ===== 계산 =====
   잔액 = 한 달 잔고(90만) − 이번 달 쓴 돈 전부 (매달 리셋)
   생활비 시작 금액 = 한 달 잔고 − 하루 기준(2.5만) × 그 달 날수
-  남은 생활비 = 생활비 시작 금액 − 생활비 묶음 지출 − 잔액조정으로 모자란 돈(short)
-  남은 식비 = 잔액 − 남은 생활비
-  잔액조정으로 줄어든 돈은 생활비에서 빠짐. 늘어난 돈은 앞서 빠진 만큼만 생활비로 돌아오고,
-  나머지는 식비 기록이 실제보다 많았던 것이므로 식비에 더함 (생활비가 시작 금액보다 커지지 않게)
+  남은 식비 = 하루 기준 × 그 달 날수 − 식비 묶음 지출 (잔액조정은 식비를 건드리지 않음)
+  남은 생활비 = 잔액 − 남은 식비 (잔액조정 차이는 줄든 늘든 모두 생활비에 반영됨)
   오늘 쓸 돈 = 하루 기준 + 어제까지 덜 쓴 금액(더 썼으면 그만큼 빠짐) − 오늘 쓴 돈 (생활비 묶음 제외) */
 const livingBudget = month => { const [y, m] = month.split('-').map(Number); return Math.max(0, S.monthly - S.daily * daysIn(y, m - 1)); };
 const isLiving = i => (S.categories.find(c => c.id === i.categoryId) || {}).group === 'life';
@@ -312,12 +310,12 @@ const spentIn = (prefix, kind = isDaily) => S.items.filter(i => kind(i) && i.dat
 // 그 달 기록을 시간순(날짜, 기록한 순서)으로 따라가며 잔액 계산. 잔액조정을 만나면 그 실제 잔액으로 맞춤.
 // 잔액조정 앞의 기록이 바뀌어도 조정 뒤 잔액은 그대로이고, 조정 차이(±)만 바뀜.
 function timeline(month, exceptId) {
-  let bal = S.monthly, short = 0; const delta = {};
+  let bal = S.monthly; const delta = {};
   for (const i of byTime(S.items.filter(i => i.id !== exceptId && i.date.startsWith(month)))) {
-    if (i.categoryId === ADJUST) { delta[i.id] = i.actual - bal; short = Math.max(0, short - delta[i.id]); bal = i.actual; }
+    if (i.categoryId === ADJUST) { delta[i.id] = i.actual - bal; bal = i.actual; }
     else bal -= i.amount;
   }
-  return { balance: bal, delta, short };
+  return { balance: bal, delta };
 }
 // 어떤 기록 바로 앞까지의 잔액 (created가 없으면 그날 맨 끝)
 function balanceBefore(date, created = Infinity, exceptId) {
@@ -329,8 +327,8 @@ function balanceBefore(date, created = Infinity, exceptId) {
   return bal;
 }
 function stats(month) {
-  const { balance, short } = timeline(month), budget = livingBudget(month);
-  const living = budget - spentIn(month, isLiving) - short, food = balance - living;
+  const balance = timeline(month).balance, budget = livingBudget(month);
+  const food = S.monthly - budget - spentIn(month), living = balance - food;
   const base = { balance, living, livingDiff: living - budget, food, foodDiff: food - (S.monthly - budget) };
   const now = new Date();
   if (month !== ym(now)) return { ...base, current: false };
