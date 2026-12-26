@@ -214,6 +214,12 @@ function load() {
   for (const i of S.items) if (!i.categoryId || (i.categoryId !== ADJUST && !S.categories.some(c => c.id === i.categoryId))) i.categoryId = ETC;
   if (!S.grouped) splitGroups();
   const oldEtc = S.categories.find(c => c.id === OLD_ETC);
+  // 한 번만: 이전 기타였던 기록을 건마다 20,000원으로 (사용자 요청). 원래 금액은 was에 남김.
+  // 이미 배달로 합쳐진 뒤라면 1~19일에 자동으로 채운 기록(id fill1~19)만 구분할 수 있음
+  if (!S.oldEtc20000) {
+    for (const i of S.items) if (oldEtc ? i.categoryId === OLD_ETC : /^fill\d+$/.test(i.id) && catName(i.categoryId) === '배달') { i.was = i.amount; i.amount = 20000; }
+    S.oldEtc20000 = true;
+  }
   if (oldEtc) {
     const food = inGroup('food').filter(c => c !== oldEtc), to = food.find(c => c.name === '배달') || food[0];
     if (to) {
